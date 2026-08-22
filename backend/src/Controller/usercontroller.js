@@ -1,4 +1,4 @@
-import { json } from "express"
+
 import  User from "../models/usermodel.js"
 import bcrypt from "bcrypt"
 import jwt from "jsonwebtoken";
@@ -46,7 +46,7 @@ export const createuser = async(req,res) => {
 
 export const loginuser = async (req,res) =>{
   const {name,email,password} =req.body
-  if (!name ||!email || !password){
+  if (!email || !password){
     res.status(400).json({
       success :true,
       message:"Email and password are required",
@@ -62,11 +62,15 @@ export const loginuser = async (req,res) =>{
     })
   }
 
-  const ispasswordcorrect = await bcrypt.compare(password ,user.password)
+  const ispasswordcorrect = await bcrypt.compare(password,user.password)
+  console.log(password);
+  console.log(user.password);
+  console.log(user);
+  
 
   if(!ispasswordcorrect){
     return res.status(401).json({
-      success :true,
+      success :false,
       message :"Invalid email or password",
     })
   }
@@ -81,13 +85,29 @@ export const loginuser = async (req,res) =>{
     }
   )
   return res.status(200).json({
-    success:true,
+    success: true,
     message: "Login successful",
-    user:{
-      id :user._id,
-      name :user.name,
-      email:user.email,
-    }
-  })
+    token,
+    user: {
+      id: user._id,
+      name: user.name,
+      email: user.email,
+    },
+  });
 
 }
+export const getCurrentUser = async (req, res) => {
+  const user = await User.findById(req.user.userId).select("-password");
+
+  if (!user) {
+    return res.status(404).json({
+      success: false,
+      message: "User not found",
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    user,
+  });
+};
