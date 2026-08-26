@@ -2,7 +2,7 @@ import { createuser,loginuser,getCurrentUser } from "../Controller/usercontrolle
 import express  from "express"
 import { authMiddleware } from "../Middleware/authMiddleware.js"
 import { validate } from "../Controller/usercontroller.js"
-import { registerSchema } from "../validators/user.validator.js"
+import { registerSchema , loginSchema,} from "../validators/user.validator.js"
 
 const router = express.Router()
 router.post(
@@ -10,9 +10,13 @@ router.post(
     validate(registerSchema),
     createuser
   );
+  router.post(
+    "/login",
+    validate(loginSchema),
+    loginuser
+  );
 
-router.post('/',createuser)
-router.post('/login',loginuser)
+
 router.get("/me", authMiddleware, getCurrentUser);
 
 
