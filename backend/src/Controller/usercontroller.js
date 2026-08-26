@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import ApiError from "../utils/ApiError.js";
 import ApiResponse from "../utils/ApiResponse.js";
 import asyncHandler from "../utils/asyncHandler.js";
+import { ZodError } from "zod";
 
 
 export const createuser = async(req,res) => {
@@ -115,3 +116,26 @@ export const getCurrentUser = asyncHandler(async (req, res) => {
     )
   );
 });
+
+
+
+
+export const validate = (schema) => {
+  return (req, res, next) => {
+    try {
+      req.body = schema.parse(req.body);
+
+      next();
+    } catch (error) {
+      if (error instanceof ZodError) {
+        return res.status(400).json({
+          success: false,
+          message: "Validation failed",
+          errors: error.issues,
+        });
+      }
+
+      next(error);
+    }
+  };
+};
