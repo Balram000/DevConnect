@@ -1,4 +1,4 @@
-import { createuser,loginuser,getCurrentUser } from "../Controller/usercontroller.js"
+import { createuser,loginuser,getCurrentUser ,logoutUser} from "../Controller/usercontroller.js"
 import express  from "express"
 import { authMiddleware } from "../Middleware/authMiddleware.js"
 import { validate } from "../Controller/usercontroller.js"
@@ -14,6 +14,12 @@ router.post(
     "/login",
     validate(loginSchema),
     loginuser
+  );
+
+  router.post(
+    "/logout",
+    authMiddleware,
+    logoutUser
   );
 
 
