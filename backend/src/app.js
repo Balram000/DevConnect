@@ -1,7 +1,7 @@
 import express from "express";
 import healthRoutes from "./routes/healthroutes.js";
 import userRoutes from "./routes/userroutes.js";
-import profileRoutes from "./routes/profile.routes.js";
+import profileRoutes from "./routes/profileroutes.js";
 
 const app = express();
 
