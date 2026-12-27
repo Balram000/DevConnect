@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import User from '../models/usermodel.js';
 import Profile from '../models/profile.model.js';
 import generateToken from '../utils/generateToken.js';
@@ -9,6 +10,8 @@ import {
   sendVerificationEmail,
   sendPasswordResetEmail,
 } from '../services/authService.js';
+
+const hashToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
 
 const serializeUser = (user) => ({
   id: user._id,
@@ -39,7 +42,7 @@ export const register = asyncHandler(async (req, res) => {
   });
 
   const verificationToken = generateEmailVerificationToken();
-  user.emailVerificationToken = verificationToken;
+  user.emailVerificationToken = hashToken(verificationToken);
   await user.save();
 
   if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
@@ -133,7 +136,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   }
 
   const { resetToken, resetPasswordExpire } = generateResetToken();
-  user.resetPasswordToken = resetToken;
+  user.resetPasswordToken = hashToken(resetToken);
   user.resetPasswordExpire = resetPasswordExpire;
   await user.save();
 
@@ -147,10 +150,13 @@ export const forgotPassword = asyncHandler(async (req, res) => {
     console.log(`[DEV] Password reset token for ${user.email}: ${resetToken}`);
   }
 
+  const exposeResetToken =
+    ['development', 'test'].includes(process.env.NODE_ENV) && !process.env.EMAIL_USER;
+
   res.status(200).json(
     new ApiResponse(
       200,
-      process.env.NODE_ENV === 'development' && !process.env.EMAIL_USER ? { resetToken } : null,
+      exposeResetToken ? { resetToken } : null,
       'If an account with that email exists, password reset instructions have been sent.'
     )
   );
@@ -164,7 +170,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
   const { password } = req.body;
 
   const user = await User.findOne({
-    resetPasswordToken: token,
+    resetPasswordToken: hashToken(token),
     resetPasswordExpire: { $gt: Date.now() },
   });
 
@@ -186,7 +192,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
 export const verifyEmail = asyncHandler(async (req, res) => {
   const { token } = req.params;
 
-  const user = await User.findOne({ emailVerificationToken: token });
+  const user = await User.findOne({ emailVerificationToken: hashToken(token) });
 
   if (!user) {
     return res.status(400).json(new ApiResponse(400, null, 'Invalid verification token'));

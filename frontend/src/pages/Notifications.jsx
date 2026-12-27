@@ -1,11 +1,30 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api, { getErrorMessage } from '../utils/api';
 import { useSocket } from '../context/SocketContext';
+import { EmptyState, ListSkeleton } from '../components/ui';
 import toast from 'react-hot-toast';
-import { Bell, Check, CheckCheck, Trash2 } from 'lucide-react';
+import { Bell, Check, CheckCheck, Trash2, ArrowUpRight } from 'lucide-react';
+
+const getNotificationTarget = (n) => {
+  if (n.relatedConversation) {
+    return { path: '/chat', state: { conversationId: n.relatedConversation._id || n.relatedConversation } };
+  }
+  if (n.relatedProject) {
+    return { path: `/projects/${n.relatedProject._id || n.relatedProject}` };
+  }
+  if (n.relatedPost) {
+    return { path: '/feed' };
+  }
+  if (n.relatedUser) {
+    return { path: `/profile/${n.relatedUser._id || n.relatedUser}` };
+  }
+  return null;
+};
 
 const Notifications = () => {
   const { setUnreadNotifications, refreshUnreadCount } = useSocket();
+  const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -39,6 +58,16 @@ const Notifications = () => {
     }
   };
 
+  const handleOpenNotification = async (n) => {
+    if (!n.isRead) {
+      await handleMarkRead(n._id);
+    }
+    const target = getNotificationTarget(n);
+    if (target) {
+      navigate(target.path, target.state ? { state: target.state } : undefined);
+    }
+  };
+
   const handleMarkAllRead = async () => {
     try {
       await api.put('/notifications/read-all');
@@ -64,8 +93,8 @@ const Notifications = () => {
     <div className="max-w-3xl mx-auto space-y-6 animate-slide-up">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-secondary-900">Notifications</h1>
-          <p className="text-secondary-500 mt-1">Stay updated with connections, projects, and activity</p>
+          <h1 className="text-3xl font-bold text-secondary-900 dark:text-white">Notifications</h1>
+          <p className="text-secondary-500 dark:text-secondary-400 mt-1">Stay updated with connections, projects, and activity</p>
         </div>
         <div className="flex items-center gap-3">
           <button
@@ -81,55 +110,65 @@ const Notifications = () => {
         </div>
       </div>
 
-      <div className="card divide-y divide-secondary-100">
-        {loading ? (
-          <div className="p-8 text-center text-secondary-500">Loading notifications...</div>
-        ) : notifications.length === 0 ? (
-          <div className="p-12 text-center">
-            <Bell className="w-12 h-12 text-secondary-300 mx-auto mb-3" />
-            <p className="text-secondary-500">No notifications found</p>
-          </div>
-        ) : (
-          notifications.map((n) => (
-            <div
-              key={n._id}
-              className={`p-4 flex items-start justify-between gap-4 ${
-                !n.isRead ? 'bg-primary-50/40' : ''
-              }`}
-            >
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="badge badge-primary text-[11px] capitalize">{n.type}</span>
-                  <span className="font-semibold text-secondary-900 text-sm">{n.title}</span>
-                  {!n.isRead && <span className="w-2 h-2 bg-primary-600 rounded-full"></span>}
-                </div>
-                <p className="text-sm text-secondary-600 mt-1">{n.message}</p>
-                <p className="text-xs text-secondary-400 mt-1">
-                  {new Date(n.createdAt).toLocaleString()}
-                </p>
-              </div>
-              <div className="flex items-center gap-1">
-                {!n.isRead && (
-                  <button
-                    onClick={() => handleMarkRead(n._id)}
-                    className="p-2 text-primary-600 hover:bg-primary-50 rounded-lg"
-                    title="Mark as read"
-                  >
-                    <Check className="w-4 h-4" />
-                  </button>
-                )}
-                <button
-                  onClick={() => handleDelete(n._id)}
-                  className="p-2 text-secondary-400 hover:text-red-600 rounded-lg"
-                  title="Delete"
+      {loading ? (
+        <ListSkeleton count={3} />
+      ) : notifications.length === 0 ? (
+        <EmptyState
+          icon={Bell}
+          title="No notifications found"
+          description={unreadOnly ? 'You have no unread notifications.' : 'Activity alerts will appear here.'}
+        />
+      ) : (
+        <div className="card divide-y divide-secondary-100 dark:divide-secondary-800 overflow-hidden">
+          {notifications.map((n) => {
+            const hasTarget = Boolean(getNotificationTarget(n));
+            return (
+              <div
+                key={n._id}
+                className={`p-4 flex items-start justify-between gap-4 transition-colors ${
+                  !n.isRead ? 'bg-primary-50/40 dark:bg-primary-950/30' : ''
+                } ${hasTarget ? 'hover:bg-secondary-50 dark:hover:bg-secondary-800/40' : ''}`}
+              >
+                <div
+                  onClick={() => hasTarget && handleOpenNotification(n)}
+                  className={hasTarget ? 'cursor-pointer flex-1' : 'flex-1'}
                 >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                  <div className="flex items-center gap-2">
+                    <span className="badge badge-primary text-[11px] capitalize">{n.type}</span>
+                    <span className="font-semibold text-secondary-900 dark:text-white text-sm">{n.title}</span>
+                    {!n.isRead && <span className="w-2 h-2 bg-primary-600 dark:bg-primary-400 rounded-full"></span>}
+                    {hasTarget && <ArrowUpRight className="w-3.5 h-3.5 text-secondary-400" />}
+                  </div>
+                  <p className="text-sm text-secondary-600 dark:text-secondary-300 mt-1">{n.message}</p>
+                  <p className="text-xs text-secondary-400 dark:text-secondary-500 mt-1">
+                    {new Date(n.createdAt).toLocaleString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  {!n.isRead && (
+                    <button
+                      onClick={() => handleMarkRead(n._id)}
+                      className="p-2 text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/40 rounded-lg"
+                      title="Mark as read"
+                      aria-label="Mark as read"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => handleDelete(n._id)}
+                    className="p-2 text-secondary-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg"
+                    title="Delete"
+                    aria-label="Delete notification"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))
-        )}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

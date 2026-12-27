@@ -12,6 +12,16 @@ const collaborationRequestSchema = new mongoose.Schema(
       ref: "User",
       required: true,
     },
+    invitedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    type: {
+      type: String,
+      enum: ["join_request", "invitation"],
+      default: "join_request",
+    },
     message: {
       type: String,
       trim: true,
@@ -36,6 +46,7 @@ const collaborationRequestSchema = new mongoose.Schema(
 collaborationRequestSchema.index({ project: 1 });
 collaborationRequestSchema.index({ requester: 1 });
 collaborationRequestSchema.index({ status: 1 });
+collaborationRequestSchema.index({ type: 1 });
 
 const CollaborationRequest = mongoose.model(
   "CollaborationRequest",

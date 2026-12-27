@@ -1,15 +1,95 @@
 import Profile from '../models/profile.model.js';
 import Project from '../models/project.model.js';
+import Post from '../models/post.model.js';
 import Connection from '../models/connection.model.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import asyncHandler from '../utils/asyncHandler.js';
 
+export const computeProfileCompletion = (profile) => {
+  const checks = [
+    { key: 'fullName', label: 'Full Name', done: Boolean(profile?.fullName?.trim()) },
+    { key: 'bio', label: 'Bio', done: Boolean(profile?.bio?.trim()) },
+    { key: 'location', label: 'Location', done: Boolean(profile?.location?.trim()) },
+    { key: 'avatar', label: 'Profile Photo', done: Boolean(profile?.avatar) },
+    { key: 'coverImage', label: 'Cover Image', done: Boolean(profile?.coverImage) },
+    { key: 'skills', label: 'Technical Skills', done: (profile?.skills?.length || 0) > 0 },
+    { key: 'experience', label: 'Work Experience', done: (profile?.experience?.length || 0) > 0 },
+    {
+      key: 'links',
+      label: 'Social / Portfolio Link',
+      done: Boolean(profile?.githubUrl || profile?.linkedinUrl || profile?.portfolioUrl),
+    },
+  ];
+  const completedCount = checks.filter((c) => c.done).length;
+  return {
+    percentage: Math.round((completedCount / checks.length) * 100),
+    completedCount,
+    totalCount: checks.length,
+    missingFields: checks.filter((c) => !c.done).map(({ key, label }) => ({ key, label })),
+  };
+};
+
+const getUserActivityFeed = async (userId, limit = 10) => {
+  const [recentPosts, recentProjects, recentConnections] = await Promise.all([
+    Post.find({ author: userId })
+      .select('content createdAt likes comments')
+      .sort({ createdAt: -1 })
+      .limit(limit),
+    Project.find({ $or: [{ owner: userId }, { members: userId }] })
+      .select('title category status owner createdAt')
+      .sort({ createdAt: -1 })
+      .limit(limit),
+    Connection.find({
+      $or: [
+        { requester: userId, status: 'accepted' },
+        { receiver: userId, status: 'accepted' },
+      ],
+    })
+      .populate('requester', 'username')
+      .populate('receiver', 'username')
+      .sort({ updatedAt: -1 })
+      .limit(limit),
+  ]);
+
+  return [
+    ...recentPosts.map((p) => ({
+      type: 'post',
+      title: 'Published a post',
+      description: p.content.slice(0, 120),
+      date: p.createdAt,
+      meta: `${p.likes?.length || 0} likes`,
+      targetPath: '/feed',
+    })),
+    ...recentProjects.map((pr) => ({
+      type: 'project',
+      title: pr.owner?.toString() === userId.toString() ? 'Created project' : 'Joined project',
+      description: pr.title,
+      date: pr.createdAt,
+      meta: pr.category,
+      targetPath: `/projects/${pr._id}`,
+    })),
+    ...recentConnections.map((c) => {
+      const peer =
+        c.requester?._id?.toString() === userId.toString() ? c.receiver : c.requester;
+      return {
+        type: 'connection',
+        title: 'Connected with developer',
+        description: peer?.username ? `@${peer.username}` : 'Developer',
+        date: c.updatedAt,
+        targetPath: peer?._id ? `/profile/${peer._id}` : '/discover',
+      };
+    }),
+  ]
+    .sort((a, b) => new Date(b.date) - new Date(a.date))
+    .slice(0, limit);
+};
+
 const enrichProfile = async (profileDoc, viewerId) => {
   const userId = profileDoc.user?._id || profileDoc.user;
 
-  const [projects, connectionsCount, connectionDoc] = await Promise.all([
+  const [projects, connectionsCount, connectionDoc, recentActivity] = await Promise.all([
     Project.find({ $or: [{ owner: userId }, { members: userId }] })
-      .select('title description category status githubUrl liveDemoUrl requiredSkills createdAt')
+      .select('title description category status githubUrl liveDemoUrl requiredSkills members createdAt')
       .sort({ createdAt: -1 }),
     Connection.countDocuments({
       $or: [
@@ -25,6 +105,7 @@ const enrichProfile = async (profileDoc, viewerId) => {
           ],
         })
       : Promise.resolve(null),
+    getUserActivityFeed(userId, 10),
   ]);
 
   let connectionStatus = 'none';
@@ -41,12 +122,21 @@ const enrichProfile = async (profileDoc, viewerId) => {
     }
   }
 
+  const isBlocked = Boolean(
+    viewerId &&
+      Array.isArray(profileDoc._viewerBlockedUsers) &&
+      profileDoc._viewerBlockedUsers.some((id) => id.toString() === userId.toString())
+  );
+
   return {
     ...profileDoc.toObject(),
     projects,
     connectionsCount,
     connectionStatus,
     connectionId,
+    isBlocked,
+    profileCompletion: computeProfileCompletion(profileDoc),
+    recentActivity,
   };
 };
 
@@ -61,6 +151,7 @@ export const getMyProfile = asyncHandler(async (req, res) => {
     profile = await Profile.findById(profile._id).populate('user', '-password');
   }
 
+  profile._viewerBlockedUsers = req.user.blockedUsers || [];
   const enriched = await enrichProfile(profile, req.user._id);
   res.status(200).json(new ApiResponse(200, enriched, 'Profile fetched successfully'));
 });
@@ -74,6 +165,7 @@ export const updateMyProfile = asyncHandler(async (req, res) => {
     bio,
     location,
     avatar,
+    coverImage,
     skills,
     experience,
     education,
@@ -92,6 +184,7 @@ export const updateMyProfile = asyncHandler(async (req, res) => {
       bio: bio ?? '',
       location: location ?? '',
       avatar: avatar ?? '',
+      coverImage: coverImage ?? '',
       skills: skills ?? [],
       experience: experience ?? [],
       education: education ?? [],
@@ -105,6 +198,7 @@ export const updateMyProfile = asyncHandler(async (req, res) => {
     if (bio !== undefined) profile.bio = bio;
     if (location !== undefined) profile.location = location;
     if (avatar !== undefined) profile.avatar = avatar;
+    if (coverImage !== undefined) profile.coverImage = coverImage;
     if (skills !== undefined) profile.skills = skills;
     if (experience !== undefined) profile.experience = experience;
     if (education !== undefined) profile.education = education;
@@ -137,6 +231,16 @@ export const getProfileByUserId = asyncHandler(async (req, res) => {
     await profile.save();
   }
 
+  profile._viewerBlockedUsers = req.user.blockedUsers || [];
   const enriched = await enrichProfile(profile, req.user._id);
   res.status(200).json(new ApiResponse(200, enriched, 'Profile fetched successfully'));
+});
+
+// @desc    Get developer activity timeline
+// @route   GET /api/v1/profiles/:userId/activity
+// @access  Private
+export const getProfileActivity = asyncHandler(async (req, res) => {
+  const limit = Math.min(30, Math.max(1, parseInt(req.query.limit, 10) || 15));
+  const activity = await getUserActivityFeed(req.params.userId, limit);
+  res.status(200).json(new ApiResponse(200, activity, 'Developer activity fetched'));
 });

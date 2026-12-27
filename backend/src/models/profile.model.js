@@ -28,6 +28,10 @@ const profileSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    coverImage: {
+      type: String,
+      default: "",
+    },
     skills: {
       type: [String],
       default: [],

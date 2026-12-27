@@ -2,6 +2,8 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import api from '../utils/api';
+import useDebounce from '../hooks/useDebounce';
+import { Avatar, Modal } from './ui';
 import {
   Home,
   User,
@@ -17,6 +19,7 @@ import {
   CheckCheck,
   Sun,
   Moon,
+  Search,
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 
@@ -30,7 +33,49 @@ const Layout = () => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('theme') === 'dark');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [globalQuery, setGlobalQuery] = useState('');
+  const [searchResults, setSearchResults] = useState({ developers: [], projects: [], posts: [] });
+  const [searching, setSearching] = useState(false);
+  const debouncedGlobalQuery = useDebounce(globalQuery, 300);
   const notifRef = useRef(null);
+
+  useEffect(() => {
+    const handleKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, []);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    if (!debouncedGlobalQuery.trim()) {
+      setSearchResults({ developers: [], projects: [], posts: [] });
+      return;
+    }
+    let cancelled = false;
+    const run = async () => {
+      setSearching(true);
+      try {
+        const res = await api.get('/search', { params: { q: debouncedGlobalQuery.trim() } });
+        if (!cancelled) {
+          setSearchResults(res.data.data || { developers: [], projects: [], posts: [] });
+        }
+      } catch {
+        // ignore
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    };
+    run();
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedGlobalQuery, searchOpen]);
 
   useEffect(() => {
     if (darkMode) {
@@ -105,18 +150,24 @@ const Layout = () => {
   }
 
   return (
-    <div className="min-h-screen bg-secondary-50 dark:bg-secondary-950 transition-colors">
-      <nav className="bg-white/85 dark:bg-secondary-900/90 backdrop-blur-lg border-b border-secondary-200 dark:border-secondary-800 sticky top-0 z-50">
+    <div className="min-h-screen bg-secondary-50 dark:bg-secondary-950 text-secondary-900 dark:text-secondary-100 transition-colors">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] btn btn-primary"
+      >
+        Skip to content
+      </a>
+      <nav className="bg-white/90 dark:bg-secondary-900/90 backdrop-blur-md border-b border-secondary-200 dark:border-secondary-800 sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between h-16">
             <div className="flex items-center">
-              <Link to="/dashboard" className="flex items-center space-x-3">
-                <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-primary-700 rounded-xl flex items-center justify-center shadow-glow">
-                  <Sparkles className="w-6 h-6 text-white" />
+              <Link to="/dashboard" className="flex items-center space-x-2.5 group">
+                <div className="w-9 h-9 bg-primary-600 dark:bg-primary-500 rounded-xl flex items-center justify-center shadow-soft group-hover:bg-primary-700 transition-colors">
+                  <Sparkles className="w-5 h-5 text-white" />
                 </div>
-                <h1 className="text-2xl font-bold bg-gradient-to-r from-primary-600 to-accent-600 bg-clip-text text-transparent">
-                  CodeMandli
-                </h1>
+                <span className="text-xl font-bold tracking-tight text-secondary-900 dark:text-white">
+                  Code<span className="text-primary-600 dark:text-primary-400">Mandli</span>
+                </span>
               </Link>
             </div>
 
@@ -143,6 +194,20 @@ const Layout = () => {
             </div>
 
             <div className="hidden md:flex items-center space-x-3">
+              {/* Global Search */}
+              <button
+                onClick={() => setSearchOpen(true)}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-secondary-200 dark:border-secondary-700 text-xs text-secondary-500 dark:text-secondary-400 hover:bg-secondary-100 dark:hover:bg-secondary-800 transition-colors"
+                aria-label="Global search"
+                title="Search (Ctrl+K)"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">Search...</span>
+                <kbd className="hidden lg:inline px-1.5 py-0.5 text-[10px] rounded bg-secondary-100 dark:bg-secondary-800 text-secondary-500">
+                  Ctrl+K
+                </kbd>
+              </button>
+
               {/* Theme toggle */}
               <button
                 onClick={() => setDarkMode(!darkMode)}
@@ -189,7 +254,19 @@ const Layout = () => {
                         notifications.map((n) => (
                           <div
                             key={n._id}
-                            onClick={() => !n.isRead && handleMarkRead(n._id)}
+                            onClick={() => {
+                              if (!n.isRead) handleMarkRead(n._id);
+                              setNotifOpen(false);
+                              if (n.relatedConversation) {
+                                navigate('/chat', { state: { conversationId: n.relatedConversation._id || n.relatedConversation } });
+                              } else if (n.relatedProject) {
+                                navigate(`/projects/${n.relatedProject._id || n.relatedProject}`);
+                              } else if (n.relatedPost) {
+                                navigate('/feed');
+                              } else if (n.relatedUser) {
+                                navigate(`/profile/${n.relatedUser._id || n.relatedUser}`);
+                              }
+                            }}
                             className={`p-3 cursor-pointer hover:bg-secondary-50 dark:hover:bg-secondary-800 ${
                               !n.isRead ? 'bg-primary-50/50 dark:bg-primary-900/20' : ''
                             }`}
@@ -214,21 +291,21 @@ const Layout = () => {
                 )}
               </div>
 
-              <Link to="/profile" className="flex items-center space-x-3 pl-3 border-l border-secondary-200 dark:border-secondary-800">
-                <div className="w-9 h-9 bg-gradient-to-br from-primary-500 to-accent-500 rounded-xl flex items-center justify-center shadow-soft">
-                  <span className="text-white font-semibold">
+              <Link to="/profile" className="flex items-center space-x-2.5 pl-3 border-l border-secondary-200 dark:border-secondary-800">
+                <div className="w-9 h-9 bg-primary-600 dark:bg-primary-500 rounded-xl flex items-center justify-center shadow-soft">
+                  <span className="text-white text-sm font-semibold">
                     {user?.username?.charAt(0).toUpperCase()}
                   </span>
                 </div>
                 <div className="hidden lg:block">
-                  <p className="text-sm font-semibold text-secondary-900 dark:text-white">{user?.username}</p>
-                  <p className="text-xs text-secondary-500 capitalize">{user?.role}</p>
+                  <p className="text-sm font-semibold text-secondary-900 dark:text-white leading-tight">{user?.username}</p>
+                  <p className="text-xs text-secondary-500 dark:text-secondary-400 capitalize">{user?.role}</p>
                 </div>
               </Link>
 
               <button
                 onClick={handleLogout}
-                className="p-2 text-secondary-500 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors"
+                className="p-2 text-secondary-500 dark:text-secondary-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-colors"
                 title="Logout"
                 aria-label="Logout"
               >
@@ -238,7 +315,7 @@ const Layout = () => {
 
             {/* Mobile controls */}
             <div className="md:hidden flex items-center gap-2">
-              <Link to="/notifications" className="relative p-2 text-secondary-500">
+              <Link to="/notifications" aria-label="Notifications" className="relative p-2 text-secondary-500 dark:text-secondary-300">
                 <Bell className="w-5 h-5" />
                 {unreadNotifications > 0 && (
                   <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
@@ -246,7 +323,7 @@ const Layout = () => {
               </Link>
               <button
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="p-2 text-secondary-500 hover:text-secondary-700 hover:bg-secondary-100 rounded-xl"
+                className="p-2 text-secondary-500 dark:text-secondary-300 hover:text-secondary-700 hover:bg-secondary-100 dark:hover:bg-secondary-800 rounded-xl"
                 aria-label="Toggle menu"
               >
                 {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -267,10 +344,10 @@ const Layout = () => {
                     key={item.path}
                     to={item.path}
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 ${
+                    className={`flex items-center px-4 py-3 rounded-xl text-sm font-medium transition-all duration-150 ${
                       isActive
-                        ? 'bg-primary-50 text-primary-700'
-                        : 'text-secondary-600 dark:text-secondary-300 hover:bg-secondary-100'
+                        ? 'bg-primary-50 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300'
+                        : 'text-secondary-600 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-secondary-800'
                     }`}
                   >
                     <Icon className="w-5 h-5 mr-3" />
@@ -281,26 +358,28 @@ const Layout = () => {
             </div>
             <div className="px-4 py-4 border-t border-secondary-200 dark:border-secondary-800 flex items-center justify-between">
               <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-accent-500 rounded-xl flex items-center justify-center">
+                <div className="w-10 h-10 bg-primary-600 dark:bg-primary-500 rounded-xl flex items-center justify-center">
                   <span className="text-white font-semibold">
                     {user?.username?.charAt(0).toUpperCase()}
                   </span>
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-secondary-900 dark:text-white">{user?.username}</p>
-                  <p className="text-xs text-secondary-500 capitalize">{user?.role}</p>
+                  <p className="text-xs text-secondary-500 dark:text-secondary-400 capitalize">{user?.role}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setDarkMode(!darkMode)}
-                  className="p-2 text-secondary-500 hover:bg-secondary-100 rounded-xl"
+                  aria-label="Toggle theme"
+                  className="p-2 text-secondary-500 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-secondary-800 rounded-xl"
                 >
                   {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
                 </button>
                 <button
                   onClick={handleLogout}
-                  className="p-2 text-secondary-500 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors"
+                  aria-label="Logout"
+                  className="p-2 text-secondary-500 dark:text-secondary-300 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-colors"
                 >
                   <LogOut className="w-5 h-5" />
                 </button>
@@ -310,9 +389,129 @@ const Layout = () => {
         )}
       </nav>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main id="main-content" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <Outlet />
       </main>
+
+      <Modal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        title="Search CodeMandli"
+        icon={Search}
+        maxWidth="xl"
+      >
+        <div className="space-y-4">
+          <div className="relative">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-secondary-400" />
+            <input
+              type="text"
+              autoFocus
+              value={globalQuery}
+              onChange={(e) => setGlobalQuery(e.target.value)}
+              placeholder="Search developers, projects, skills, or #hashtags..."
+              className="input pl-10"
+            />
+          </div>
+
+          {searching ? (
+            <p className="text-sm text-secondary-500 dark:text-secondary-400 text-center py-6">Searching...</p>
+          ) : !globalQuery.trim() ? (
+            <p className="text-sm text-secondary-500 dark:text-secondary-400 text-center py-6">
+              Type a keyword to search across developers, projects, and posts.
+            </p>
+          ) : (
+            <div className="max-h-96 overflow-y-auto space-y-5">
+              {searchResults.developers?.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-secondary-500 dark:text-secondary-400 mb-2">
+                    Developers
+                  </p>
+                  <div className="space-y-1.5">
+                    {searchResults.developers.map((d) => (
+                      <button
+                        key={d._id}
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          navigate(`/profile/${d.user?._id}`);
+                        }}
+                        className="w-full text-left p-2.5 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-secondary-800 flex items-center gap-3"
+                      >
+                        <Avatar src={d.avatar} name={d.fullName || d.user?.username} size="sm" />
+                        <div>
+                          <p className="text-sm font-medium text-secondary-900 dark:text-white">
+                            {d.fullName || d.user?.username}
+                          </p>
+                          <p className="text-xs text-secondary-500 dark:text-secondary-400">@{d.user?.username}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {searchResults.projects?.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-secondary-500 dark:text-secondary-400 mb-2">
+                    Projects
+                  </p>
+                  <div className="space-y-1.5">
+                    {searchResults.projects.map((p) => (
+                      <button
+                        key={p._id}
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          navigate(`/projects/${p._id}`);
+                        }}
+                        className="w-full text-left p-2.5 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-secondary-800 flex items-center justify-between"
+                      >
+                        <div>
+                          <p className="text-sm font-medium text-secondary-900 dark:text-white">{p.title}</p>
+                          <p className="text-xs text-secondary-500 dark:text-secondary-400">by @{p.owner?.username}</p>
+                        </div>
+                        <span className="badge badge-accent">{p.category}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {searchResults.posts?.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-secondary-500 dark:text-secondary-400 mb-2">
+                    Posts
+                  </p>
+                  <div className="space-y-1.5">
+                    {searchResults.posts.map((post) => (
+                      <button
+                        key={post._id}
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          navigate('/feed');
+                        }}
+                        className="w-full text-left p-2.5 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-secondary-800"
+                      >
+                        <p className="text-xs font-semibold text-primary-600 dark:text-primary-400">@{post.author?.username}</p>
+                        <p className="text-sm text-secondary-700 dark:text-secondary-300 line-clamp-1">{post.content}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {searchResults.developers?.length === 0 &&
+                searchResults.projects?.length === 0 &&
+                searchResults.posts?.length === 0 && (
+                  <p className="text-sm text-secondary-500 dark:text-secondary-400 text-center py-6">
+                    No matching results found for &ldquo;{globalQuery}&rdquo;.
+                  </p>
+                )}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 };

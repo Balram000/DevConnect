@@ -6,6 +6,7 @@ import ApiResponse from '../utils/ApiResponse.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { getIO } from '../sockets/index.js';
 import { createNotification } from '../utils/notify.js';
+import { filterSafeUrls } from '../utils/sanitize.js';
 
 const attachParticipantProfiles = async (conversations, currentUserId) => {
   const userIds = new Set();
@@ -81,9 +82,22 @@ export const createConversation = asyncHandler(async (req, res) => {
     return res.status(400).json(new ApiResponse(400, null, 'Group name is required for group chats'));
   }
 
-  const validUsersCount = await User.countDocuments({ _id: { $in: uniqueOtherIds }, isSuspended: { $ne: true } });
-  if (validUsersCount !== uniqueOtherIds.length) {
+  const validUsers = await User.find({
+    _id: { $in: uniqueOtherIds },
+    isSuspended: { $ne: true },
+  }).select('_id blockedUsers');
+  if (validUsers.length !== uniqueOtherIds.length) {
     return res.status(400).json(new ApiResponse(400, null, 'One or more participants are invalid'));
+  }
+
+  const myBlocked = new Set((req.user.blockedUsers || []).map((id) => id.toString()));
+  const blocked = validUsers.some(
+    (u) =>
+      myBlocked.has(u._id.toString()) ||
+      (u.blockedUsers || []).some((id) => id.toString() === req.user._id.toString())
+  );
+  if (blocked) {
+    return res.status(403).json(new ApiResponse(403, null, 'Cannot start conversation with blocked user'));
   }
 
   // Reuse existing 1-to-1 conversation
@@ -164,7 +178,8 @@ export const sendMessage = asyncHandler(async (req, res) => {
   const { content, attachments } = req.body;
 
   const trimmedContent = typeof content === 'string' ? content.trim() : '';
-  if (!trimmedContent && (!attachments || attachments.length === 0)) {
+  const safeAttachments = filterSafeUrls(attachments);
+  if (!trimmedContent && safeAttachments.length === 0) {
     return res.status(400).json(new ApiResponse(400, null, 'Message content is required'));
   }
 
@@ -184,7 +199,7 @@ export const sendMessage = asyncHandler(async (req, res) => {
     conversation: conversationId,
     sender: req.user._id,
     content: trimmedContent || 'Shared an attachment',
-    attachments: Array.isArray(attachments) ? attachments : [],
+    attachments: safeAttachments,
     readBy: [req.user._id],
   });
 

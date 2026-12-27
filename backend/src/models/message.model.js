@@ -36,6 +36,7 @@ const messageSchema = new mongoose.Schema(
 
 // Indexes
 messageSchema.index({ conversation: 1 });
+messageSchema.index({ conversation: 1, createdAt: -1 });
 messageSchema.index({ sender: 1 });
 messageSchema.index({ createdAt: -1 });
 

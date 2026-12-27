@@ -4,6 +4,7 @@ import Message from '../models/message.model.js';
 import Conversation from '../models/conversation.model.js';
 import User from '../models/usermodel.js';
 import Notification from '../models/notification.model.js';
+import { filterSafeUrls } from '../utils/sanitize.js';
 
 let ioInstance = null;
 const onlineUsers = new Map(); // userId -> Set<socketId>
@@ -105,7 +106,8 @@ export const initializeSocket = (server) => {
       try {
         const { conversationId, content, attachments } = data || {};
         const trimmedContent = typeof content === 'string' ? content.trim() : '';
-        if (!conversationId || (!trimmedContent && (!attachments || attachments.length === 0))) {
+        const safeAttachments = filterSafeUrls(attachments);
+        if (!conversationId || (!trimmedContent && safeAttachments.length === 0)) {
           socket.emit('error', { message: 'Message content is required' });
           return;
         }
@@ -126,7 +128,7 @@ export const initializeSocket = (server) => {
           conversation: conversationId,
           sender: userId,
           content: trimmedContent || 'Shared an attachment',
-          attachments: Array.isArray(attachments) ? attachments : [],
+          attachments: safeAttachments,
           readBy: [userId],
         });
 
@@ -166,9 +168,9 @@ export const initializeSocket = (server) => {
       }
     });
 
-    // Typing indicators
+    // Typing indicators (require socket to have joined the authorized conversation room)
     socket.on('typing:start', ({ conversationId } = {}) => {
-      if (!conversationId) return;
+      if (!conversationId || !socket.rooms.has(conversationId)) return;
       socket.to(conversationId).emit('typing:start', {
         conversationId,
         userId,
@@ -177,7 +179,7 @@ export const initializeSocket = (server) => {
     });
 
     socket.on('typing:stop', ({ conversationId } = {}) => {
-      if (!conversationId) return;
+      if (!conversationId || !socket.rooms.has(conversationId)) return;
       socket.to(conversationId).emit('typing:stop', {
         conversationId,
         userId,

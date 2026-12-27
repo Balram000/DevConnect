@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import api, { uploadSingleFile, getErrorMessage } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
+import { Avatar, DetailSkeleton, EmptyState, Modal } from '../components/ui';
 import {
   MapPin,
   Github,
@@ -23,7 +24,15 @@ import {
   UserMinus,
   Lock,
   Flag,
+  Ban,
+  Star,
+  GitFork,
 } from 'lucide-react';
+
+const extractGithubUsername = (url = '') => {
+  const match = String(url).trim().match(/github\.com\/([a-zA-Z0-9-]+)(?:\/|$)/i);
+  return match ? match[1] : '';
+};
 
 const Profile = () => {
   const { userId } = useParams();
@@ -36,14 +45,18 @@ const Profile = () => {
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [activeSection, setActiveSection] = useState('overview');
   const fileInputRef = useRef(null);
+  const coverInputRef = useRef(null);
 
   const [formData, setFormData] = useState({
     fullName: '',
     bio: '',
     location: '',
     avatar: '',
+    coverImage: '',
     skills: [],
     githubUrl: '',
     linkedinUrl: '',
@@ -73,10 +86,38 @@ const Profile = () => {
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '' });
+  const [githubData, setGithubData] = useState(null);
+  const [githubLoading, setGithubLoading] = useState(false);
+  const [showBlockedModal, setShowBlockedModal] = useState(false);
+  const [blockedUsers, setBlockedUsers] = useState([]);
 
   useEffect(() => {
     fetchProfile();
   }, [userId]);
+
+  useEffect(() => {
+    const ghUser = extractGithubUsername(profile?.githubUrl);
+    if (!ghUser) {
+      setGithubData(null);
+      return;
+    }
+    let cancelled = false;
+    const loadGithub = async () => {
+      setGithubLoading(true);
+      try {
+        const res = await api.get(`/github/${ghUser}`);
+        if (!cancelled) setGithubData(res.data.data);
+      } catch {
+        if (!cancelled) setGithubData(null);
+      } finally {
+        if (!cancelled) setGithubLoading(false);
+      }
+    };
+    loadGithub();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.githubUrl]);
 
   const fetchProfile = async () => {
     setLoading(true);
@@ -90,6 +131,7 @@ const Profile = () => {
         bio: data.bio || '',
         location: data.location || '',
         avatar: data.avatar || '',
+        coverImage: data.coverImage || '',
         skills: data.skills || [],
         githubUrl: data.githubUrl || '',
         linkedinUrl: data.linkedinUrl || '',
@@ -140,6 +182,28 @@ const Profile = () => {
     } finally {
       setUploadingAvatar(false);
       setUploadProgress(0);
+    }
+  };
+
+  const handleCoverChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Cover image must be smaller than 5MB');
+      return;
+    }
+
+    setUploadingCover(true);
+    try {
+      const uploaded = await uploadSingleFile(file);
+      setFormData((prev) => ({ ...prev, coverImage: uploaded.url }));
+      const res = await api.put('/profiles/me', { coverImage: uploaded.url });
+      setProfile(res.data.data);
+      toast.success('Cover image updated');
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to upload cover image'));
+    } finally {
+      setUploadingCover(false);
     }
   };
 
@@ -242,6 +306,43 @@ const Profile = () => {
     }
   };
 
+  const handleToggleBlock = async () => {
+    const targetId = profile?.user?._id;
+    if (!targetId) return;
+    try {
+      if (profile.isBlocked) {
+        await api.delete(`/users/${targetId}/block`);
+        toast.success('User unblocked');
+      } else {
+        await api.post(`/users/${targetId}/block`);
+        toast.success('User blocked');
+      }
+      fetchProfile();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to update block status'));
+    }
+  };
+
+  const openBlockedUsersModal = async () => {
+    setShowBlockedModal(true);
+    try {
+      const res = await api.get('/users/blocked');
+      setBlockedUsers(res.data.data || []);
+    } catch {
+      setBlockedUsers([]);
+    }
+  };
+
+  const handleUnblockFromList = async (targetId) => {
+    try {
+      await api.delete(`/users/${targetId}/block`);
+      setBlockedUsers((prev) => prev.filter((u) => u._id !== targetId));
+      toast.success('User unblocked');
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to unblock user'));
+    }
+  };
+
   const handleChangePassword = async (e) => {
     e.preventDefault();
     try {
@@ -268,21 +369,21 @@ const Profile = () => {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-200 border-t-primary-600"></div>
-      </div>
-    );
+    return <DetailSkeleton />;
   }
 
   if (!profile) {
     return (
-      <div className="card p-12 text-center">
-        <h2 className="text-xl font-semibold text-secondary-900">Profile not found</h2>
-        <button onClick={() => navigate('/discover')} className="btn btn-primary mt-4">
-          Browse Developers
-        </button>
-      </div>
+      <EmptyState
+        icon={Users}
+        title="Profile not found"
+        description="This developer profile could not be loaded."
+        action={
+          <button onClick={() => navigate('/discover')} className="btn btn-primary">
+            Browse Developers
+          </button>
+        }
+      />
     );
   }
 
@@ -292,20 +393,27 @@ const Profile = () => {
     : 'N/A';
 
   return (
-    <div className="max-w-5xl mx-auto space-y-8 animate-slide-up">
+    <div className="max-w-5xl mx-auto space-y-6 animate-slide-up">
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-secondary-900">
+          <h1 className="text-3xl font-bold text-secondary-900 dark:text-white">
             {isOwnProfile ? 'My Profile' : `${profile.fullName || profileUser?.username}'s Profile`}
           </h1>
-          <p className="text-secondary-500 mt-1">
+          <p className="text-secondary-500 dark:text-secondary-400 mt-1">
             {isOwnProfile ? 'Manage your professional developer profile' : `@${profileUser?.username}`}
           </p>
         </div>
 
         {isOwnProfile ? (
           <div className="flex flex-wrap gap-3">
+            <button
+              onClick={openBlockedUsersModal}
+              className="btn btn-secondary flex items-center gap-2"
+            >
+              <Ban className="w-4 h-4" />
+              Blocked
+            </button>
             <button
               onClick={() => setShowPasswordModal(true)}
               className="btn btn-secondary flex items-center gap-2"
@@ -323,7 +431,7 @@ const Profile = () => {
           </div>
         ) : (
           <div className="flex flex-wrap gap-3">
-            {profile.connectionStatus === 'none' && (
+            {profile.connectionStatus === 'none' && !profile.isBlocked && (
               <button onClick={() => handleConnectionAction('connect')} className="btn btn-primary flex items-center gap-2">
                 <UserPlus className="w-4 h-4" />
                 Connect
@@ -347,11 +455,23 @@ const Profile = () => {
                 Connected
               </button>
             )}
-            <button onClick={handleStartChat} className="btn btn-accent flex items-center gap-2">
-              <MessageSquare className="w-4 h-4" />
-              Message
+            {!profile.isBlocked && (
+              <button onClick={handleStartChat} className="btn btn-accent flex items-center gap-2">
+                <MessageSquare className="w-4 h-4" />
+                Message
+              </button>
+            )}
+            <button
+              onClick={handleToggleBlock}
+              className={`btn btn-secondary text-sm flex items-center gap-1.5 ${
+                profile.isBlocked ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
+              }`}
+              title={profile.isBlocked ? 'Unblock user' : 'Block user'}
+            >
+              <Ban className="w-4 h-4" />
+              {profile.isBlocked ? 'Unblock' : 'Block'}
             </button>
-            <button onClick={handleReportUser} className="btn btn-ghost text-red-600 flex items-center gap-1" title="Report User">
+            <button onClick={handleReportUser} className="btn btn-ghost text-red-600 dark:text-red-400 flex items-center gap-1" title="Report User">
               <Flag className="w-4 h-4" />
             </button>
           </div>
@@ -360,27 +480,46 @@ const Profile = () => {
 
       {/* Profile Card */}
       <div className="card overflow-hidden">
-        <div className="h-32 bg-gradient-to-r from-primary-600 to-accent-500 relative">
-          <div className="absolute inset-0 opacity-20 bg-grid-white"></div>
+        <div className="h-36 sm:h-44 bg-gradient-to-r from-primary-600 to-accent-600 dark:from-primary-800 dark:to-accent-800 relative overflow-hidden">
+          {(editing ? formData.coverImage : profile.coverImage) && (
+            <img
+              src={editing ? formData.coverImage : profile.coverImage}
+              alt="Profile cover"
+              className="w-full h-full object-cover"
+            />
+          )}
+          {isOwnProfile && (
+            <>
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleCoverChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => coverInputRef.current?.click()}
+                disabled={uploadingCover}
+                className="absolute top-3 right-3 px-3 py-1.5 rounded-xl bg-black/50 hover:bg-black/70 text-white text-xs font-medium inline-flex items-center gap-1.5 backdrop-blur-sm transition-colors"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                {uploadingCover ? 'Uploading...' : 'Change Cover'}
+              </button>
+            </>
+          )}
         </div>
 
         <div className="px-6 pb-6">
           {/* Avatar */}
-          <div className="relative -mt-16 mb-6 flex items-end gap-4">
+          <div className="relative -mt-14 mb-6 flex items-end gap-4">
             <div className="relative">
-              {profile.avatar || formData.avatar ? (
-                <img
-                  src={editing ? formData.avatar : profile.avatar}
-                  alt={profileUser?.username}
-                  className="w-32 h-32 rounded-2xl object-cover shadow-glow border-4 border-white bg-white"
-                />
-              ) : (
-                <div className="w-32 h-32 bg-gradient-to-br from-primary-500 to-accent-500 rounded-2xl flex items-center justify-center shadow-glow border-4 border-white">
-                  <span className="text-4xl font-bold text-white">
-                    {profileUser?.username?.charAt(0).toUpperCase()}
-                  </span>
-                </div>
-              )}
+              <Avatar
+                src={editing ? formData.avatar : profile.avatar}
+                name={profile.fullName || profileUser?.username}
+                size="xl"
+                className="ring-4 ring-white dark:ring-secondary-900 rounded-2xl"
+              />
 
               {isOwnProfile && (
                 <>
@@ -395,16 +534,17 @@ const Profile = () => {
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={uploadingAvatar}
-                    className="absolute -bottom-2 -right-2 p-2.5 bg-white border border-secondary-200 rounded-xl shadow-soft hover:bg-secondary-50 transition-colors"
+                    className="absolute -bottom-2 -right-2 p-2.5 bg-white dark:bg-secondary-800 border border-secondary-200 dark:border-secondary-700 rounded-xl shadow-soft hover:bg-secondary-50 dark:hover:bg-secondary-700 transition-colors"
                     title="Upload profile picture"
+                    aria-label="Upload profile picture"
                   >
-                    <Camera className="w-4 h-4 text-primary-600" />
+                    <Camera className="w-4 h-4 text-primary-600 dark:text-primary-400" />
                   </button>
                 </>
               )}
             </div>
             {uploadingAvatar && (
-              <div className="text-xs text-primary-600 font-medium mb-2">
+              <div className="text-xs text-primary-600 dark:text-primary-400 font-medium mb-2">
                 Uploading avatar... {uploadProgress}%
               </div>
             )}
@@ -415,7 +555,7 @@ const Profile = () => {
             {editing ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-secondary-500 mb-1">Full Name</label>
+                  <label className="block text-xs font-semibold text-secondary-500 dark:text-secondary-400 mb-1">Full Name</label>
                   <input
                     type="text"
                     value={formData.fullName}
@@ -425,7 +565,7 @@ const Profile = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-secondary-500 mb-1">Location</label>
+                  <label className="block text-xs font-semibold text-secondary-500 dark:text-secondary-400 mb-1">Location</label>
                   <input
                     type="text"
                     value={formData.location}
@@ -437,11 +577,11 @@ const Profile = () => {
               </div>
             ) : (
               <div>
-                <h2 className="text-2xl font-bold text-secondary-900">
+                <h2 className="text-2xl font-bold text-secondary-900 dark:text-white">
                   {profile?.fullName || profileUser?.username}
                 </h2>
-                <p className="text-secondary-500 flex flex-wrap items-center gap-2 mt-1">
-                  <span className="text-primary-600 font-medium">@{profileUser?.username}</span>
+                <p className="text-secondary-500 dark:text-secondary-400 flex flex-wrap items-center gap-2 mt-1">
+                  <span className="text-primary-600 dark:text-primary-400 font-medium">@{profileUser?.username}</span>
                   {profile?.location && (
                     <>
                       <span>•</span>
@@ -463,7 +603,7 @@ const Profile = () => {
 
           {/* Bio */}
           <div className="mb-6">
-            <label className="block text-sm font-semibold text-secondary-700 mb-2">Bio</label>
+            <label className="block text-sm font-semibold text-secondary-700 dark:text-secondary-300 mb-2">Bio</label>
             {editing ? (
               <textarea
                 value={formData.bio}
@@ -474,7 +614,7 @@ const Profile = () => {
                 placeholder="Tell other developers about your expertise, stack, and interests..."
               />
             ) : (
-              <p className="text-secondary-600 leading-relaxed">
+              <p className="text-secondary-600 dark:text-secondary-300 leading-relaxed">
                 {profile?.bio || 'No bio added yet.'}
               </p>
             )}
@@ -482,7 +622,7 @@ const Profile = () => {
 
           {/* Skills */}
           <div className="mb-6">
-            <label className="block text-sm font-semibold text-secondary-700 mb-3">Technical Skills</label>
+            <label className="block text-sm font-semibold text-secondary-700 dark:text-secondary-300 mb-3">Technical Skills</label>
             {editing ? (
               <div>
                 <div className="flex gap-2 mb-3">
@@ -522,7 +662,7 @@ const Profile = () => {
                   </span>
                 ))}
                 {(profile?.skills || []).length === 0 && (
-                  <p className="text-secondary-400 text-sm">No skills added yet</p>
+                  <p className="text-secondary-400 dark:text-secondary-500 text-sm">No skills added yet</p>
                 )}
               </div>
             )}
@@ -530,7 +670,7 @@ const Profile = () => {
 
           {/* Social Links */}
           <div className="mb-6">
-            <label className="block text-sm font-semibold text-secondary-700 mb-3">Links & Portfolio</label>
+            <label className="block text-sm font-semibold text-secondary-700 dark:text-secondary-300 mb-3">Links & Portfolio</label>
             {editing ? (
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
@@ -567,25 +707,25 @@ const Profile = () => {
             ) : (
               <div className="flex flex-wrap gap-3">
                 {profile?.githubUrl && (
-                  <a href={profile.githubUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-4 py-2 rounded-xl border border-secondary-200 hover:bg-secondary-50">
-                    <Github className="w-5 h-5 text-secondary-700" />
-                    <span className="text-sm text-secondary-700">GitHub</span>
+                  <a href={profile.githubUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary text-sm gap-2">
+                    <Github className="w-4 h-4" />
+                    <span>GitHub</span>
                   </a>
                 )}
                 {profile?.linkedinUrl && (
-                  <a href={profile.linkedinUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-4 py-2 rounded-xl border border-secondary-200 hover:bg-secondary-50">
-                    <Linkedin className="w-5 h-5 text-secondary-700" />
-                    <span className="text-sm text-secondary-700">LinkedIn</span>
+                  <a href={profile.linkedinUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary text-sm gap-2">
+                    <Linkedin className="w-4 h-4" />
+                    <span>LinkedIn</span>
                   </a>
                 )}
                 {profile?.portfolioUrl && (
-                  <a href={profile.portfolioUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-4 py-2 rounded-xl border border-secondary-200 hover:bg-secondary-50">
-                    <Globe className="w-5 h-5 text-secondary-700" />
-                    <span className="text-sm text-secondary-700">Portfolio</span>
+                  <a href={profile.portfolioUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary text-sm gap-2">
+                    <Globe className="w-4 h-4" />
+                    <span>Portfolio</span>
                   </a>
                 )}
                 {!profile?.githubUrl && !profile?.linkedinUrl && !profile?.portfolioUrl && (
-                  <p className="text-secondary-400 text-sm">No social links added yet</p>
+                  <p className="text-secondary-400 dark:text-secondary-500 text-sm">No social links added yet</p>
                 )}
               </div>
             )}
@@ -594,12 +734,12 @@ const Profile = () => {
           {/* Experience */}
           <div className="mb-6">
             <div className="flex items-center justify-between mb-3">
-              <label className="block text-sm font-semibold text-secondary-700">Experience</label>
+              <label className="block text-sm font-semibold text-secondary-700 dark:text-secondary-300">Experience</label>
               {editing && (
                 <button
                   type="button"
                   onClick={() => setShowExperienceForm(!showExperienceForm)}
-                  className="text-sm font-medium text-primary-600 hover:text-primary-700 flex items-center gap-1"
+                  className="text-sm font-medium text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1"
                 >
                   <Plus className="w-4 h-4" />
                   Add Experience
@@ -608,7 +748,7 @@ const Profile = () => {
             </div>
 
             {editing && showExperienceForm && (
-              <form onSubmit={handleAddExperience} className="p-4 mb-4 rounded-xl bg-secondary-50 border border-secondary-200 space-y-3">
+              <form onSubmit={handleAddExperience} className="p-4 mb-4 rounded-xl surface-muted space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
                     type="text"
@@ -638,7 +778,7 @@ const Profile = () => {
                     onChange={(e) => setNewExperience({ ...newExperience, endDate: e.target.value })}
                   />
                 </div>
-                <label className="flex items-center gap-2 text-sm text-secondary-700">
+                <label className="flex items-center gap-2 text-sm text-secondary-700 dark:text-secondary-300">
                   <input
                     type="checkbox"
                     checked={newExperience.current}
@@ -665,22 +805,22 @@ const Profile = () => {
             )}
 
             {(editing ? formData.experience : profile?.experience || []).length === 0 ? (
-              <p className="text-secondary-400 text-sm">No experience added yet</p>
+              <p className="text-secondary-400 dark:text-secondary-500 text-sm">No experience added yet</p>
             ) : (
               <div className="space-y-3">
                 {(editing ? formData.experience : profile?.experience || []).map((exp, index) => (
-                  <div key={index} className="p-4 rounded-xl bg-secondary-50 flex justify-between items-start">
+                  <div key={index} className="p-4 rounded-xl surface-muted flex justify-between items-start">
                     <div>
-                      <p className="font-semibold text-secondary-900">{exp.title}</p>
-                      <p className="text-sm text-secondary-600">{exp.company}</p>
-                      <p className="text-xs text-secondary-400 mt-1">
+                      <p className="font-semibold text-secondary-900 dark:text-white">{exp.title}</p>
+                      <p className="text-sm text-secondary-600 dark:text-secondary-300">{exp.company}</p>
+                      <p className="text-xs text-secondary-400 dark:text-secondary-500 mt-1">
                         {new Date(exp.startDate).toLocaleDateString()} -{' '}
                         {exp.current ? 'Present' : exp.endDate ? new Date(exp.endDate).toLocaleDateString() : 'N/A'}
                       </p>
-                      {exp.description && <p className="text-sm text-secondary-600 mt-2">{exp.description}</p>}
+                      {exp.description && <p className="text-sm text-secondary-600 dark:text-secondary-300 mt-2">{exp.description}</p>}
                     </div>
                     {editing && (
-                      <button type="button" onClick={() => removeExperience(index)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg">
+                      <button type="button" onClick={() => removeExperience(index)} className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg">
                         <Trash2 className="w-4 h-4" />
                       </button>
                     )}
@@ -693,12 +833,12 @@ const Profile = () => {
           {/* Education */}
           <div className="mb-6">
             <div className="flex items-center justify-between mb-3">
-              <label className="block text-sm font-semibold text-secondary-700">Education</label>
+              <label className="block text-sm font-semibold text-secondary-700 dark:text-secondary-300">Education</label>
               {editing && (
                 <button
                   type="button"
                   onClick={() => setShowEducationForm(!showEducationForm)}
-                  className="text-sm font-medium text-primary-600 hover:text-primary-700 flex items-center gap-1"
+                  className="text-sm font-medium text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1"
                 >
                   <Plus className="w-4 h-4" />
                   Add Education
@@ -707,7 +847,7 @@ const Profile = () => {
             </div>
 
             {editing && showEducationForm && (
-              <form onSubmit={handleAddEducation} className="p-4 mb-4 rounded-xl bg-secondary-50 border border-secondary-200 space-y-3">
+              <form onSubmit={handleAddEducation} className="p-4 mb-4 rounded-xl surface-muted space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
                     type="text"
@@ -757,26 +897,26 @@ const Profile = () => {
             )}
 
             {(editing ? formData.education : profile?.education || []).length === 0 ? (
-              <p className="text-secondary-400 text-sm">No education added yet</p>
+              <p className="text-secondary-400 dark:text-secondary-500 text-sm">No education added yet</p>
             ) : (
               <div className="space-y-3">
                 {(editing ? formData.education : profile?.education || []).map((edu, index) => (
-                  <div key={index} className="p-4 rounded-xl bg-secondary-50 flex justify-between items-start">
+                  <div key={index} className="p-4 rounded-xl surface-muted flex justify-between items-start">
                     <div>
-                      <p className="font-semibold text-secondary-900">{edu.school}</p>
-                      <p className="text-sm text-secondary-600">
+                      <p className="font-semibold text-secondary-900 dark:text-white">{edu.school}</p>
+                      <p className="text-sm text-secondary-600 dark:text-secondary-300">
                         {edu.degree}
                         {edu.field ? ` in ${edu.field}` : ''}
                       </p>
                       {edu.startDate && (
-                        <p className="text-xs text-secondary-400 mt-1">
+                        <p className="text-xs text-secondary-400 dark:text-secondary-500 mt-1">
                           {new Date(edu.startDate).toLocaleDateString()} -{' '}
                           {edu.endDate ? new Date(edu.endDate).toLocaleDateString() : 'Present'}
                         </p>
                       )}
                     </div>
                     {editing && (
-                      <button type="button" onClick={() => removeEducation(index)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg">
+                      <button type="button" onClick={() => removeEducation(index)} className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg">
                         <Trash2 className="w-4 h-4" />
                       </button>
                     )}
@@ -787,7 +927,7 @@ const Profile = () => {
           </div>
 
           {editing && (
-            <div className="pt-6 border-t border-secondary-200 flex justify-end gap-3">
+            <div className="pt-6 border-t border-secondary-200 dark:border-secondary-800 flex justify-end gap-3">
               <button onClick={() => setEditing(false)} className="btn btn-secondary">
                 Cancel
               </button>
@@ -799,105 +939,252 @@ const Profile = () => {
         </div>
       </div>
 
-      {/* User Projects Showcase */}
+      {/* User Projects Showcase & Developer Activity */}
       <div className="card p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-xl font-semibold text-secondary-900 flex items-center gap-2">
-            <Briefcase className="w-5 h-5 text-primary-600" />
-            Projects ({profile.projects?.length || 0})
-          </h3>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+          <div className="flex items-center gap-2 bg-secondary-100 dark:bg-secondary-800 p-1 rounded-xl w-fit">
+            <button
+              type="button"
+              onClick={() => setActiveSection('overview')}
+              className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                activeSection === 'overview'
+                  ? 'bg-white dark:bg-secondary-900 text-secondary-900 dark:text-white shadow-soft'
+                  : 'text-secondary-600 dark:text-secondary-300'
+              }`}
+            >
+              Projects ({profile.projects?.length || 0})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('activity')}
+              className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                activeSection === 'activity'
+                  ? 'bg-white dark:bg-secondary-900 text-secondary-900 dark:text-white shadow-soft'
+                  : 'text-secondary-600 dark:text-secondary-300'
+              }`}
+            >
+              Activity ({profile.recentActivity?.length || 0})
+            </button>
+          </div>
           {isOwnProfile && (
-            <Link to="/projects" className="text-sm font-medium text-primary-600 hover:underline">
+            <Link to="/projects" className="text-sm font-medium text-primary-600 dark:text-primary-400 hover:underline">
               Manage Projects
             </Link>
           )}
         </div>
-        {(profile.projects || []).length === 0 ? (
-          <p className="text-secondary-400 text-sm">No projects yet</p>
+
+        {activeSection === 'overview' ? (
+          (profile.projects || []).length === 0 ? (
+            <p className="text-secondary-400 dark:text-secondary-500 text-sm">No projects yet</p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {profile.projects.map((proj) => (
+                <Link
+                  key={proj._id}
+                  to={`/projects/${proj._id}`}
+                  className="p-4 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-secondary-800 transition-colors"
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-semibold text-secondary-900 dark:text-white">{proj.title}</span>
+                    <span className="badge badge-accent">{proj.category}</span>
+                  </div>
+                  <p className="text-sm text-secondary-600 dark:text-secondary-300 line-clamp-2">{proj.description}</p>
+                </Link>
+              ))}
+            </div>
+          )
+        ) : (profile.recentActivity || []).length === 0 ? (
+          <p className="text-secondary-400 dark:text-secondary-500 text-sm">No recent activity recorded yet</p>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {profile.projects.map((proj) => (
+          <div className="space-y-3">
+            {profile.recentActivity.map((act, idx) => (
               <Link
-                key={proj._id}
-                to={`/projects/${proj._id}`}
-                className="p-4 rounded-xl bg-secondary-50 hover:bg-secondary-100 transition-colors border border-secondary-200"
+                key={idx}
+                to={act.targetPath || '#'}
+                className="block p-3.5 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-secondary-800 transition-colors"
               >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-semibold text-secondary-900">{proj.title}</span>
-                  <span className="badge badge-accent">{proj.category}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-primary-600 dark:text-primary-400">
+                    {act.title}
+                  </span>
+                  <span className="text-xs text-secondary-400 dark:text-secondary-500">
+                    {new Date(act.date).toLocaleDateString()}
+                  </span>
                 </div>
-                <p className="text-sm text-secondary-600 line-clamp-2">{proj.description}</p>
+                <p className="text-sm text-secondary-800 dark:text-secondary-200 mt-1">{act.description}</p>
+                {act.meta && (
+                  <span className="inline-block text-[11px] text-secondary-500 dark:text-secondary-400 mt-1">
+                    {act.meta}
+                  </span>
+                )}
               </Link>
             ))}
           </div>
         )}
       </div>
 
+      {/* GitHub Repositories Integration */}
+      {(githubLoading || githubData) && (
+        <div className="card p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Github className="w-5 h-5 text-secondary-900 dark:text-white" />
+              <h3 className="text-lg font-semibold text-secondary-900 dark:text-white">
+                GitHub Activity {githubData?.login ? `(@${githubData.login})` : ''}
+              </h3>
+            </div>
+            {githubData && (
+              <div className="flex items-center gap-3 text-xs text-secondary-500 dark:text-secondary-400">
+                <span>{githubData.publicRepos} repos</span>
+                <span>•</span>
+                <span>{githubData.followers} followers</span>
+                <a
+                  href={githubData.htmlUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary-600 dark:text-primary-400 hover:underline font-medium"
+                >
+                  Open GitHub
+                </a>
+              </div>
+            )}
+          </div>
+
+          {githubLoading ? (
+            <p className="text-sm text-secondary-400">Loading GitHub repositories...</p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {(githubData?.repos || []).map((repo) => (
+                <a
+                  key={repo.id}
+                  href={repo.htmlUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-3.5 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-secondary-800 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-sm text-secondary-900 dark:text-white truncate">
+                      {repo.name}
+                    </span>
+                    {repo.language && <span className="badge badge-primary text-[11px]">{repo.language}</span>}
+                  </div>
+                  {repo.description && (
+                    <p className="text-xs text-secondary-600 dark:text-secondary-300 line-clamp-2 mt-1">
+                      {repo.description}
+                    </p>
+                  )}
+                  <div className="flex items-center gap-4 text-xs text-secondary-500 dark:text-secondary-400 mt-2">
+                    <span className="inline-flex items-center gap-1">
+                      <Star className="w-3.5 h-3.5" /> {repo.stargazersCount}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <GitFork className="w-3.5 h-3.5" /> {repo.forksCount}
+                    </span>
+                  </div>
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="card p-6 text-center">
-          <div className="w-12 h-12 bg-primary-100 rounded-xl flex items-center justify-center mx-auto mb-4">
-            <Calendar className="w-6 h-6 text-primary-600" />
+          <div className="w-11 h-11 bg-primary-50 dark:bg-primary-950/60 rounded-xl flex items-center justify-center mx-auto mb-3">
+            <Calendar className="w-5 h-5 text-primary-600 dark:text-primary-400" />
           </div>
-          <p className="text-sm text-secondary-500">Member Since</p>
-          <p className="text-lg font-semibold text-secondary-900 mt-1">{memberSince}</p>
+          <p className="text-sm text-secondary-500 dark:text-secondary-400">Member Since</p>
+          <p className="text-lg font-semibold text-secondary-900 dark:text-white mt-1">{memberSince}</p>
         </div>
         <div className="card p-6 text-center">
-          <div className="w-12 h-12 bg-accent-100 rounded-xl flex items-center justify-center mx-auto mb-4">
-            <Briefcase className="w-6 h-6 text-accent-600" />
+          <div className="w-11 h-11 bg-accent-50 dark:bg-accent-950/60 rounded-xl flex items-center justify-center mx-auto mb-3">
+            <Briefcase className="w-5 h-5 text-accent-600 dark:text-accent-400" />
           </div>
-          <p className="text-sm text-secondary-500">Profile Views</p>
-          <p className="text-lg font-semibold text-secondary-900 mt-1">{profile?.profileViews || 0}</p>
+          <p className="text-sm text-secondary-500 dark:text-secondary-400">Profile Views</p>
+          <p className="text-lg font-semibold text-secondary-900 dark:text-white mt-1">{profile?.profileViews || 0}</p>
         </div>
         <div className="card p-6 text-center">
-          <div className="w-12 h-12 bg-emerald-100 rounded-xl flex items-center justify-center mx-auto mb-4">
-            <Sparkles className="w-6 h-6 text-emerald-600" />
+          <div className="w-11 h-11 bg-emerald-50 dark:bg-emerald-950/60 rounded-xl flex items-center justify-center mx-auto mb-3">
+            <Sparkles className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           </div>
-          <p className="text-sm text-secondary-500">Profile Completion</p>
-          <p className="text-lg font-semibold text-secondary-900 mt-1">{calculateCompletion()}%</p>
+          <p className="text-sm text-secondary-500 dark:text-secondary-400">Profile Completion</p>
+          <p className="text-lg font-semibold text-secondary-900 dark:text-white mt-1">{calculateCompletion()}%</p>
         </div>
       </div>
 
-      {/* Change Password Modal */}
-      {showPasswordModal && (
-        <div className="fixed inset-0 bg-secondary-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-glow space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xl font-bold text-secondary-900">Change Password</h3>
-              <button onClick={() => setShowPasswordModal(false)} className="p-2 hover:bg-secondary-100 rounded-xl">
-                <X className="w-5 h-5 text-secondary-500" />
-              </button>
-            </div>
-            <form onSubmit={handleChangePassword} className="space-y-4">
-              <input
-                type="password"
-                required
-                placeholder="Current password"
-                className="input"
-                value={passwordForm.currentPassword}
-                onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
-              />
-              <input
-                type="password"
-                required
-                minLength={6}
-                placeholder="New password (min 6 characters)"
-                className="input"
-                value={passwordForm.newPassword}
-                onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
-              />
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setShowPasswordModal(false)} className="btn btn-secondary">
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Update Password
+      {/* Blocked Users Modal */}
+      <Modal
+        open={showBlockedModal}
+        onClose={() => setShowBlockedModal(false)}
+        title="Blocked Developers"
+        icon={Ban}
+      >
+        {blockedUsers.length === 0 ? (
+          <p className="text-sm text-secondary-500 dark:text-secondary-400 text-center py-6">
+            You haven&apos;t blocked any users.
+          </p>
+        ) : (
+          <div className="space-y-2.5 max-h-72 overflow-y-auto">
+            {blockedUsers.map((u) => (
+              <div key={u._id} className="p-3 rounded-xl surface-muted flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Avatar src={u.profile?.avatar} name={u.profile?.fullName || u.username} size="sm" />
+                  <div>
+                    <p className="text-sm font-medium text-secondary-900 dark:text-white">
+                      {u.profile?.fullName || u.username}
+                    </p>
+                    <p className="text-xs text-secondary-500 dark:text-secondary-400">@{u.username}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleUnblockFromList(u._id)}
+                  className="btn btn-secondary text-xs py-1.5 px-3"
+                >
+                  Unblock
                 </button>
               </div>
-            </form>
+            ))}
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
+
+      {/* Change Password Modal */}
+      <Modal
+        open={showPasswordModal}
+        onClose={() => setShowPasswordModal(false)}
+        title="Change Password"
+        icon={Lock}
+      >
+        <form onSubmit={handleChangePassword} className="space-y-4">
+          <input
+            type="password"
+            required
+            placeholder="Current password"
+            className="input"
+            value={passwordForm.currentPassword}
+            onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
+          />
+          <input
+            type="password"
+            required
+            minLength={6}
+            placeholder="New password (min 6 characters)"
+            className="input"
+            value={passwordForm.newPassword}
+            onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowPasswordModal(false)} className="btn btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Update Password
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

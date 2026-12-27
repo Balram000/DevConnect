@@ -36,6 +36,7 @@ const conversationSchema = new mongoose.Schema(
 
 // Indexes
 conversationSchema.index({ participants: 1 });
+conversationSchema.index({ participants: 1, updatedAt: -1 });
 conversationSchema.index({ createdBy: 1 });
 
 const Conversation = mongoose.model("Conversation", conversationSchema);

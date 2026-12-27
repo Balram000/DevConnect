@@ -17,6 +17,7 @@ import {
   validateForgotPassword,
   validateResetPassword,
 } from '../validators/authValidator.js';
+import { validateChangePassword } from '../validators/commonValidator.js';
 
 const router = express.Router();
 
@@ -32,7 +33,7 @@ router.get('/verify-email/:token', verifyEmail);
 
 // Protected routes
 router.get('/me', protect, getMe);
-router.put('/change-password', protect, changePassword);
+router.put('/change-password', protect, validateChangePassword, changePassword);
 router.post('/logout', protect, logout);
 
 export default router;

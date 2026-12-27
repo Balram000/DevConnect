@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api, { uploadSingleFile, getErrorMessage } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { Avatar, CodeBlock, EmptyState, ListSkeleton } from '../components/ui';
 import {
   Heart,
   MessageCircle,
@@ -17,20 +18,43 @@ import {
   Reply,
   ChevronLeft,
   ChevronRight,
+  Bookmark,
+  Code2,
+  Hash,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+const CODE_LANGUAGES = [
+  'javascript',
+  'typescript',
+  'python',
+  'java',
+  'go',
+  'rust',
+  'cpp',
+  'sql',
+  'bash',
+  'json',
+];
 
 const Feed = () => {
   const { user: currentUser } = useAuth();
   const currentUserId = currentUser?.id || currentUser?._id;
 
   const [posts, setPosts] = useState([]);
+  const [trendingTags, setTrendingTags] = useState([]);
   const [loading, setLoading] = useState(true);
   const [newPost, setNewPost] = useState('');
   const [postImages, setPostImages] = useState([]);
+  const [showCodeComposer, setShowCodeComposer] = useState(false);
+  const [codeSnippet, setCodeSnippet] = useState({ language: 'javascript', filename: '', code: '' });
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeHashtag, setActiveHashtag] = useState('');
+  const [feedMode, setFeedMode] = useState('all'); // 'all' | 'bookmarked'
+  const [sortBy, setSortBy] = useState('latest'); // 'latest' | 'popular'
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ totalPages: 1, currentPage: 1 });
 
@@ -45,29 +69,47 @@ const Feed = () => {
 
   const fileInputRef = useRef(null);
 
+  const fetchTrendingTags = useCallback(async () => {
+    try {
+      const res = await api.get('/posts/trending-hashtags');
+      setTrendingTags(res.data.data || []);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const fetchPosts = useCallback(
+    async (searchOverride) => {
+      setLoading(true);
+      try {
+        const q = searchOverride !== undefined ? searchOverride : searchQuery;
+        const params = { page, limit: 10, sort: sortBy };
+        if (q.trim()) params.search = q.trim();
+        if (activeHashtag) params.hashtag = activeHashtag;
+        if (feedMode === 'bookmarked') params.bookmarked = 'true';
+
+        const response = await api.get('/posts', { params });
+        const payload = response.data.data;
+        setPosts(payload.data || payload.results || []);
+        if (payload.pagination) {
+          setPagination(payload.pagination);
+        }
+      } catch (error) {
+        toast.error(getErrorMessage(error, 'Failed to load posts'));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [page, searchQuery, activeHashtag, feedMode, sortBy]
+  );
+
   useEffect(() => {
     fetchPosts();
-  }, [page]);
+  }, [fetchPosts]);
 
-  const fetchPosts = async (searchOverride) => {
-    setLoading(true);
-    try {
-      const q = searchOverride !== undefined ? searchOverride : searchQuery;
-      const params = { page, limit: 10 };
-      if (q.trim()) params.search = q.trim();
-
-      const response = await api.get('/posts', { params });
-      const payload = response.data.data;
-      setPosts(payload.data || payload.results || []);
-      if (payload.pagination) {
-        setPagination(payload.pagination);
-      }
-    } catch (error) {
-      toast.error(getErrorMessage(error, 'Failed to load posts'));
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    fetchTrendingTags();
+  }, [fetchTrendingTags]);
 
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -95,12 +137,23 @@ const Feed = () => {
     if (!newPost.trim()) return;
 
     try {
-      await api.post('/posts', { content: newPost.trim(), images: postImages });
+      const payload = {
+        content: newPost.trim(),
+        images: postImages,
+      };
+      if (showCodeComposer && codeSnippet.code.trim()) {
+        payload.codeSnippet = codeSnippet;
+      }
+
+      await api.post('/posts', payload);
       setNewPost('');
       setPostImages([]);
+      setCodeSnippet({ language: 'javascript', filename: '', code: '' });
+      setShowCodeComposer(false);
       toast.success('Post published!');
       setPage(1);
       fetchPosts();
+      fetchTrendingTags();
     } catch (error) {
       toast.error(getErrorMessage(error, 'Failed to create post'));
     }
@@ -114,6 +167,7 @@ const Feed = () => {
       setEditingPostId(null);
       setEditContent('');
       fetchPosts();
+      fetchTrendingTags();
     } catch (error) {
       toast.error(getErrorMessage(error, 'Failed to update post'));
     }
@@ -124,6 +178,7 @@ const Feed = () => {
       await api.delete(`/posts/${postId}`);
       toast.success('Post deleted');
       setPosts((prev) => prev.filter((p) => p._id !== postId));
+      fetchTrendingTags();
     } catch (error) {
       toast.error(getErrorMessage(error, 'Failed to delete post'));
     }
@@ -136,6 +191,21 @@ const Feed = () => {
       setPosts((prev) => prev.map((p) => (p._id === postId ? updated : p)));
     } catch (error) {
       toast.error(getErrorMessage(error, 'Failed to like post'));
+    }
+  };
+
+  const handleBookmark = async (postId) => {
+    try {
+      const res = await api.post(`/posts/${postId}/bookmark`);
+      const updated = res.data.data;
+      if (feedMode === 'bookmarked' && !updated.bookmarks?.includes(currentUserId)) {
+        setPosts((prev) => prev.filter((p) => p._id !== postId));
+      } else {
+        setPosts((prev) => prev.map((p) => (p._id === postId ? updated : p)));
+      }
+      toast.success(res.data.message || 'Updated bookmark');
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to update bookmark'));
     }
   };
 
@@ -211,13 +281,36 @@ const Feed = () => {
     }
   };
 
+  const renderContentWithHashtags = (text) => {
+    const parts = String(text).split(/(#[a-zA-Z0-9_-]{2,32})/g);
+    return parts.map((part, idx) => {
+      if (/^#[a-zA-Z0-9_-]{2,32}$/.test(part)) {
+        const tag = part.slice(1).toLowerCase();
+        return (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => {
+              setActiveHashtag(tag);
+              setPage(1);
+            }}
+            className="text-primary-600 dark:text-primary-400 font-medium hover:underline"
+          >
+            {part}
+          </button>
+        );
+      }
+      return <span key={idx}>{part}</span>;
+    });
+  };
+
   return (
-    <div className="max-w-3xl mx-auto space-y-8 animate-slide-up">
+    <div className="max-w-3xl mx-auto space-y-6 animate-slide-up">
       {/* Header & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-secondary-900">Social Feed</h1>
-          <p className="text-secondary-500 mt-1">Share technical knowledge and stay updated with developers</p>
+          <h1 className="text-3xl font-bold text-secondary-900 dark:text-white">Social Feed</h1>
+          <p className="text-secondary-500 dark:text-secondary-400 mt-1">Share technical knowledge and code snippets with developers</p>
         </div>
         <form
           onSubmit={(e) => {
@@ -238,30 +331,150 @@ const Feed = () => {
         </form>
       </div>
 
+      {/* Feed Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 bg-white dark:bg-secondary-900 p-1 rounded-xl border border-secondary-200 dark:border-secondary-800">
+          <button
+            type="button"
+            onClick={() => {
+              setFeedMode('all');
+              setPage(1);
+            }}
+            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+              feedMode === 'all'
+                ? 'bg-primary-600 text-white'
+                : 'text-secondary-600 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-secondary-800'
+            }`}
+          >
+            All Posts
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFeedMode('bookmarked');
+              setPage(1);
+            }}
+            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium inline-flex items-center gap-1.5 transition-colors ${
+              feedMode === 'bookmarked'
+                ? 'bg-primary-600 text-white'
+                : 'text-secondary-600 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-secondary-800'
+            }`}
+          >
+            <Bookmark className="w-3.5 h-3.5" />
+            Bookmarks
+          </button>
+        </div>
+
+        <select
+          aria-label="Sort posts"
+          value={sortBy}
+          onChange={(e) => {
+            setSortBy(e.target.value);
+            setPage(1);
+          }}
+          className="input w-auto py-1.5 text-sm"
+        >
+          <option value="latest">Latest</option>
+          <option value="popular">Most Liked</option>
+        </select>
+      </div>
+
+      {/* Trending Hashtags */}
+      {(trendingTags.length > 0 || activeHashtag) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-secondary-500 dark:text-secondary-400 inline-flex items-center gap-1">
+            <Hash className="w-3.5 h-3.5" />
+            Topics:
+          </span>
+          {trendingTags.map((t) => (
+            <button
+              key={t.tag}
+              type="button"
+              onClick={() => {
+                setActiveHashtag(activeHashtag === t.tag ? '' : t.tag);
+                setPage(1);
+              }}
+              className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                activeHashtag === t.tag
+                  ? 'bg-primary-600 text-white'
+                  : 'bg-white dark:bg-secondary-900 border border-secondary-200 dark:border-secondary-800 text-secondary-700 dark:text-secondary-300 hover:border-primary-400'
+              }`}
+            >
+              #{t.tag} ({t.count})
+            </button>
+          ))}
+          {activeHashtag && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveHashtag('');
+                setPage(1);
+              }}
+              className="text-xs text-primary-600 dark:text-primary-400 hover:underline ml-auto"
+            >
+              Clear #{activeHashtag}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Create Post Card */}
       <div className="card p-6">
         <div className="flex gap-4">
-          <div className="w-12 h-12 bg-gradient-to-br from-primary-500 to-accent-500 rounded-xl flex items-center justify-center flex-shrink-0">
-            <Sparkles className="w-6 h-6 text-white" />
+          <div className="w-11 h-11 bg-primary-600 dark:bg-primary-500 rounded-xl flex items-center justify-center flex-shrink-0">
+            <Sparkles className="w-5 h-5 text-white" />
           </div>
-          <div className="flex-1">
+          <div className="flex-1 space-y-3">
             <textarea
               value={newPost}
               onChange={(e) => setNewPost(e.target.value)}
-              placeholder="Share a technical insight, code snippet, or update with the community..."
+              placeholder="Share a technical insight, code snippet, or update (use #hashtags)..."
               className="input resize-none"
               rows={3}
             />
 
+            {showCodeComposer && (
+              <div className="p-3.5 rounded-xl surface-muted space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <select
+                    value={codeSnippet.language}
+                    onChange={(e) => setCodeSnippet((prev) => ({ ...prev, language: e.target.value }))}
+                    className="input py-1.5 text-sm"
+                  >
+                    {CODE_LANGUAGES.map((lang) => (
+                      <option key={lang} value={lang}>
+                        {lang}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Filename (optional, e.g. app.js)"
+                    value={codeSnippet.filename}
+                    onChange={(e) => setCodeSnippet((prev) => ({ ...prev, filename: e.target.value }))}
+                    className="input py-1.5 text-sm"
+                  />
+                </div>
+                <textarea
+                  value={codeSnippet.code}
+                  onChange={(e) => setCodeSnippet((prev) => ({ ...prev, code: e.target.value }))}
+                  placeholder="Paste your code snippet here..."
+                  rows={4}
+                  className="input font-mono text-xs sm:text-sm"
+                />
+              </div>
+            )}
+
             {postImages.length > 0 && (
-              <div className="flex flex-wrap gap-2 mt-3">
+              <div className="flex flex-wrap gap-2">
                 {postImages.map((img, idx) => (
-                  <div key={idx} className="relative w-24 h-24 rounded-xl overflow-hidden border border-secondary-200">
+                  <div key={idx} className="relative w-24 h-24 rounded-xl overflow-hidden border border-secondary-200 dark:border-secondary-700">
                     <img src={img} alt="attachment" className="w-full h-full object-cover" />
                     <button
                       type="button"
                       onClick={() => setPostImages((prev) => prev.filter((_, i) => i !== idx))}
                       className="absolute top-1 right-1 p-1 bg-black/60 text-white rounded-full"
+                      aria-label="Remove image"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -270,8 +483,8 @@ const Feed = () => {
               </div>
             )}
 
-            <div className="flex items-center justify-between mt-4">
-              <div>
+            <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center gap-4">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -283,10 +496,22 @@ const Feed = () => {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploading}
-                  className="flex items-center gap-2 text-secondary-500 hover:text-primary-600 transition-colors"
+                  className="flex items-center gap-1.5 text-secondary-500 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
                 >
-                  <ImageIcon className="w-5 h-5" />
-                  <span className="text-sm">{uploading ? `Uploading ${uploadProgress}%...` : 'Add Image'}</span>
+                  <ImageIcon className="w-4 h-4" />
+                  <span className="text-sm">{uploading ? `Uploading ${uploadProgress}%...` : 'Image'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCodeComposer((prev) => !prev)}
+                  className={`flex items-center gap-1.5 transition-colors ${
+                    showCodeComposer
+                      ? 'text-primary-600 dark:text-primary-400 font-medium'
+                      : 'text-secondary-500 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400'
+                  }`}
+                >
+                  <Code2 className="w-4 h-4" />
+                  <span className="text-sm">Code Snippet</span>
                 </button>
               </div>
               <button
@@ -304,45 +529,37 @@ const Feed = () => {
 
       {/* Posts */}
       {loading ? (
-        <div className="space-y-4">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-44 rounded-2xl skeleton"></div>
-          ))}
-        </div>
+        <ListSkeleton count={3} />
       ) : (
         <>
           {posts.map((post) => {
             const isOwner = post.author?._id === currentUserId;
             const isLiked = post.likes?.some((l) => (l._id || l) === currentUserId);
+            const isBookmarked = post.bookmarks?.some((b) => (b._id || b) === currentUserId);
             const comments = commentsByPost[post._id] || [];
 
             return (
-              <div key={post._id} className="card p-6 hover:shadow-medium transition-shadow duration-300">
+              <div key={post._id} className="card p-6">
                 <div className="flex gap-4">
-                  <Link
-                    to={`/profile/${post.author?._id}`}
-                    className="w-12 h-12 bg-gradient-to-br from-primary-500 to-accent-500 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden"
-                  >
-                    {post.author?.profile?.avatar ? (
-                      <img src={post.author.profile.avatar} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-white font-semibold">
-                        {post.author?.username?.charAt(0).toUpperCase()}
-                      </span>
-                    )}
+                  <Link to={`/profile/${post.author?._id}`} className="flex-shrink-0">
+                    <Avatar
+                      src={post.author?.profile?.avatar}
+                      name={post.author?.profile?.fullName || post.author?.username}
+                      size="md"
+                    />
                   </Link>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         <Link
                           to={`/profile/${post.author?._id}`}
-                          className="font-semibold text-secondary-900 hover:text-primary-600"
+                          className="font-semibold text-secondary-900 dark:text-white hover:text-primary-600 dark:hover:text-primary-400"
                         >
                           {post.author?.profile?.fullName || post.author?.username}
                         </Link>
-                        <span className="text-xs text-secondary-400">@{post.author?.username}</span>
+                        <span className="text-xs text-secondary-400 dark:text-secondary-500">@{post.author?.username}</span>
                         <span className="text-secondary-400">•</span>
-                        <span className="text-sm text-secondary-500">
+                        <span className="text-sm text-secondary-500 dark:text-secondary-400">
                           {new Date(post.createdAt).toLocaleDateString('en-US', {
                             month: 'short',
                             day: 'numeric',
@@ -359,14 +576,14 @@ const Feed = () => {
                                 setEditingPostId(post._id);
                                 setEditContent(post.content);
                               }}
-                              className="p-1.5 text-secondary-400 hover:text-primary-600 rounded-lg"
+                              className="p-1.5 text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 rounded-lg"
                               title="Edit post"
                             >
                               <Edit className="w-4 h-4" />
                             </button>
                             <button
                               onClick={() => handleDeletePost(post._id)}
-                              className="p-1.5 text-secondary-400 hover:text-red-600 rounded-lg"
+                              className="p-1.5 text-secondary-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg"
                               title="Delete post"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -375,7 +592,7 @@ const Feed = () => {
                         ) : (
                           <button
                             onClick={() => handleReportPost(post._id)}
-                            className="p-1.5 text-secondary-400 hover:text-amber-600 rounded-lg"
+                            className="p-1.5 text-secondary-400 hover:text-amber-600 dark:hover:text-amber-400 rounded-lg"
                             title="Report post"
                           >
                             <Flag className="w-4 h-4" />
@@ -402,7 +619,17 @@ const Feed = () => {
                         </div>
                       </div>
                     ) : (
-                      <p className="mt-3 text-secondary-700 leading-relaxed whitespace-pre-wrap">{post.content}</p>
+                      <p className="mt-3 text-secondary-700 dark:text-secondary-200 leading-relaxed whitespace-pre-wrap">
+                        {renderContentWithHashtags(post.content)}
+                      </p>
+                    )}
+
+                    {post.codeSnippet?.code && (
+                      <CodeBlock
+                        code={post.codeSnippet.code}
+                        language={post.codeSnippet.language}
+                        filename={post.codeSnippet.filename}
+                      />
                     )}
 
                     {post.images?.length > 0 && (
@@ -412,44 +639,60 @@ const Feed = () => {
                             key={idx}
                             src={img}
                             alt="Post visual"
-                            className="rounded-xl max-h-72 w-full object-cover border border-secondary-200"
+                            loading="lazy"
+                            className="rounded-xl max-h-72 w-full object-cover border border-secondary-200 dark:border-secondary-800"
                           />
                         ))}
                       </div>
                     )}
 
                     {/* Action Bar */}
-                    <div className="flex items-center gap-6 mt-6 pt-4 border-t border-secondary-100">
+                    <div className="flex items-center justify-between mt-5 pt-4 border-t border-secondary-100 dark:border-secondary-800">
+                      <div className="flex items-center gap-6">
+                        <button
+                          onClick={() => handleLike(post._id)}
+                          className={`flex items-center gap-2 transition-colors group ${
+                            isLiked ? 'text-red-500 font-semibold' : 'text-secondary-500 dark:text-secondary-400 hover:text-red-500'
+                          }`}
+                        >
+                          <Heart className={`w-5 h-5 group-hover:scale-110 transition-transform ${isLiked ? 'fill-current' : ''}`} />
+                          <span className="text-sm font-medium">{post.likes?.length || 0}</span>
+                        </button>
+
+                        <button
+                          onClick={() => toggleComments(post._id)}
+                          className="flex items-center gap-2 text-secondary-500 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors group"
+                        >
+                          <MessageCircle className="w-5 h-5 group-hover:scale-110 transition-transform" />
+                          <span className="text-sm font-medium">{post.comments?.length || 0}</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleShare(post)}
+                          className="flex items-center gap-2 text-secondary-500 dark:text-secondary-400 hover:text-accent-600 dark:hover:text-accent-400 transition-colors group"
+                        >
+                          <Share2 className="w-5 h-5 group-hover:scale-110 transition-transform" />
+                          <span className="text-sm font-medium">Share</span>
+                        </button>
+                      </div>
+
                       <button
-                        onClick={() => handleLike(post._id)}
-                        className={`flex items-center gap-2 transition-colors group ${
-                          isLiked ? 'text-red-500 font-semibold' : 'text-secondary-500 hover:text-red-500'
+                        onClick={() => handleBookmark(post._id)}
+                        className={`p-1.5 rounded-lg transition-colors ${
+                          isBookmarked
+                            ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-950/50'
+                            : 'text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400'
                         }`}
+                        title={isBookmarked ? 'Remove bookmark' : 'Bookmark post'}
+                        aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark post'}
                       >
-                        <Heart className={`w-5 h-5 group-hover:scale-110 transition-transform ${isLiked ? 'fill-current' : ''}`} />
-                        <span className="text-sm font-medium">{post.likes?.length || 0}</span>
-                      </button>
-
-                      <button
-                        onClick={() => toggleComments(post._id)}
-                        className="flex items-center gap-2 text-secondary-500 hover:text-primary-600 transition-colors group"
-                      >
-                        <MessageCircle className="w-5 h-5 group-hover:scale-110 transition-transform" />
-                        <span className="text-sm font-medium">{post.comments?.length || 0}</span>
-                      </button>
-
-                      <button
-                        onClick={() => handleShare(post)}
-                        className="flex items-center gap-2 text-secondary-500 hover:text-accent-600 transition-colors group"
-                      >
-                        <Share2 className="w-5 h-5 group-hover:scale-110 transition-transform" />
-                        <span className="text-sm font-medium">Share</span>
+                        <Bookmark className={`w-5 h-5 ${isBookmarked ? 'fill-current' : ''}`} />
                       </button>
                     </div>
 
                     {/* Comments Section */}
                     {openComments[post._id] && (
-                      <div className="mt-4 pt-4 border-t border-secondary-100 space-y-4">
+                      <div className="mt-4 pt-4 border-t border-secondary-100 dark:border-secondary-800 space-y-4">
                         <div className="flex gap-2">
                           <input
                             type="text"
@@ -476,12 +719,12 @@ const Feed = () => {
 
                         <div className="space-y-3">
                           {comments.length === 0 ? (
-                            <p className="text-xs text-secondary-400">No comments yet. Start the discussion!</p>
+                            <p className="text-xs text-secondary-400 dark:text-secondary-500">No comments yet. Start the discussion!</p>
                           ) : (
                             comments.map((comment) => (
-                              <div key={comment._id} className="p-3 rounded-xl bg-secondary-50 space-y-2">
+                              <div key={comment._id} className="p-3 rounded-xl surface-muted space-y-2">
                                 <div className="flex items-center justify-between">
-                                  <span className="text-xs font-semibold text-secondary-900">
+                                  <span className="text-xs font-semibold text-secondary-900 dark:text-white">
                                     @{comment.author?.username}
                                   </span>
                                   <div className="flex items-center gap-2">
@@ -492,7 +735,7 @@ const Feed = () => {
                                           [comment._id]: !prev[comment._id],
                                         }))
                                       }
-                                      className="text-xs text-primary-600 hover:underline flex items-center gap-1"
+                                      className="text-xs text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1"
                                     >
                                       <Reply className="w-3 h-3" />
                                       Reply
@@ -507,7 +750,7 @@ const Feed = () => {
                                     )}
                                   </div>
                                 </div>
-                                <p className="text-sm text-secondary-700">{comment.content}</p>
+                                <p className="text-sm text-secondary-700 dark:text-secondary-300">{comment.content}</p>
 
                                 {replyingTo[comment._id] && (
                                   <div className="flex gap-2 mt-2">
@@ -530,13 +773,13 @@ const Feed = () => {
                                 )}
 
                                 {comment.replies?.length > 0 && (
-                                  <div className="pl-4 border-l-2 border-primary-200 space-y-2 mt-2">
+                                  <div className="pl-4 border-l-2 border-primary-200 dark:border-primary-800 space-y-2 mt-2">
                                     {comment.replies.map((rep) => (
                                       <div key={rep._id} className="text-xs">
-                                        <span className="font-semibold text-secondary-900">
+                                        <span className="font-semibold text-secondary-900 dark:text-white">
                                           @{rep.author?.username}:{' '}
                                         </span>
-                                        <span className="text-secondary-700">{rep.content}</span>
+                                        <span className="text-secondary-700 dark:text-secondary-300">{rep.content}</span>
                                       </div>
                                     ))}
                                   </div>
@@ -554,13 +797,15 @@ const Feed = () => {
           })}
 
           {posts.length === 0 && (
-            <div className="card p-12 text-center">
-              <div className="w-20 h-20 bg-secondary-100 rounded-full flex items-center justify-center mx-auto mb-6">
-                <Sparkles className="w-10 h-10 text-secondary-400" />
-              </div>
-              <h3 className="text-xl font-semibold text-secondary-900 mb-2">No posts yet</h3>
-              <p className="text-secondary-500">Be the first to share something with the community!</p>
-            </div>
+            <EmptyState
+              icon={Sparkles}
+              title={feedMode === 'bookmarked' ? 'No saved posts yet' : 'No posts yet'}
+              description={
+                feedMode === 'bookmarked'
+                  ? 'Bookmark posts in your feed to revisit them here.'
+                  : 'Be the first to share something with the community!'
+              }
+            />
           )}
 
           {pagination.totalPages > 1 && (
@@ -569,16 +814,18 @@ const Feed = () => {
                 disabled={!pagination.hasPrevPage}
                 onClick={() => setPage((p) => p - 1)}
                 className="btn btn-secondary p-2"
+                aria-label="Previous page"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="text-sm text-secondary-600">
+              <span className="text-sm text-secondary-600 dark:text-secondary-400">
                 Page {pagination.currentPage} of {pagination.totalPages}
               </span>
               <button
                 disabled={!pagination.hasNextPage}
                 onClick={() => setPage((p) => p + 1)}
                 className="btn btn-secondary p-2"
+                aria-label="Next page"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>

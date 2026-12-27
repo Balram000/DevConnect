@@ -1,11 +1,28 @@
 import Post from '../models/post.model.js';
 import Comment from '../models/comment.model.js';
 import Profile from '../models/profile.model.js';
+import User from '../models/usermodel.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { getPagination, paginateResults } from '../utils/pagination.js';
 import { createNotification } from '../utils/notify.js';
 import { escapeRegex } from '../utils/sanitize.js';
+
+const extractHashtags = (content = '') => {
+  const matches = String(content).match(/#([a-zA-Z0-9_-]{2,32})/g) || [];
+  return Array.from(new Set(matches.map((m) => m.slice(1).toLowerCase())));
+};
+
+const sanitizeCodeSnippet = (snippet) => {
+  if (!snippet || typeof snippet !== 'object' || !snippet.code?.trim()) {
+    return undefined;
+  }
+  return {
+    language: String(snippet.language || 'javascript').trim().slice(0, 40),
+    filename: String(snippet.filename || '').trim().slice(0, 100),
+    code: String(snippet.code).slice(0, 10000),
+  };
+};
 
 const enrichPostsWithProfiles = async (posts) => {
   const authorIds = posts.map((p) => p.author?._id || p.author).filter(Boolean);
@@ -25,8 +42,14 @@ const enrichPostsWithProfiles = async (posts) => {
 // @route   GET /api/v1/posts
 // @access  Private
 export const getAllPosts = asyncHandler(async (req, res) => {
-  const { page = 1, limit = 10, search, author } = req.query;
+  const { page = 1, limit = 10, search, author, hashtag, bookmarked, sort = 'latest' } = req.query;
   const { skip, limit: limitNum } = getPagination(page, limit);
+
+  const blockedByUsers = await User.find({ blockedUsers: req.user._id }).distinct('_id');
+  const excludedAuthors = [
+    ...(req.user.blockedUsers || []),
+    ...blockedByUsers,
+  ];
 
   const filter = {};
   if (search && search.trim()) {
@@ -34,20 +57,62 @@ export const getAllPosts = asyncHandler(async (req, res) => {
   }
   if (author) {
     filter.author = author;
+  } else if (excludedAuthors.length > 0) {
+    filter.author = { $nin: excludedAuthors };
+  }
+  if (hashtag && hashtag.trim()) {
+    filter.hashtags = hashtag.trim().replace(/^#/, '').toLowerCase();
+  }
+  if (bookmarked === 'true') {
+    filter.bookmarks = req.user._id;
   }
 
   const total = await Post.countDocuments(filter);
-  const posts = await Post.find(filter)
-    .populate('author', 'username email')
-    .populate('likes', 'username email')
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(limitNum);
+
+  let posts;
+  if (sort === 'popular') {
+    const agg = await Post.aggregate([
+      { $match: filter },
+      { $addFields: { likesCount: { $size: { $ifNull: ['$likes', []] } } } },
+      { $sort: { likesCount: -1, createdAt: -1 } },
+      { $skip: skip },
+      { $limit: limitNum },
+      { $project: { _id: 1 } },
+    ]);
+    const ids = agg.map((a) => a._id);
+    const docs = await Post.find({ _id: { $in: ids } })
+      .populate('author', 'username email')
+      .populate('likes', 'username email');
+    const docMap = new Map(docs.map((d) => [d._id.toString(), d]));
+    posts = ids.map((id) => docMap.get(id.toString())).filter(Boolean);
+  } else {
+    posts = await Post.find(filter)
+      .populate('author', 'username email')
+      .populate('likes', 'username email')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limitNum);
+  }
 
   const enriched = await enrichPostsWithProfiles(posts);
   const result = paginateResults(enriched, parseInt(page, 10) || 1, limitNum, total);
 
   res.status(200).json(new ApiResponse(200, result, 'Posts fetched successfully'));
+});
+
+// @desc    Get trending hashtags
+// @route   GET /api/v1/posts/trending-hashtags
+// @access  Private
+export const getTrendingHashtags = asyncHandler(async (req, res) => {
+  const tags = await Post.aggregate([
+    { $unwind: '$hashtags' },
+    { $group: { _id: '$hashtags', count: { $sum: 1 } } },
+    { $sort: { count: -1 } },
+    { $limit: 10 },
+    { $project: { _id: 0, tag: '$_id', count: 1 } },
+  ]);
+
+  res.status(200).json(new ApiResponse(200, tags, 'Trending hashtags fetched'));
 });
 
 // @desc    Get post by ID
@@ -74,12 +139,14 @@ export const getPostById = asyncHandler(async (req, res) => {
 // @route   POST /api/v1/posts
 // @access  Private
 export const createPost = asyncHandler(async (req, res) => {
-  const { content, images } = req.body;
+  const { content, images, codeSnippet } = req.body;
 
   const post = await Post.create({
     author: req.user._id,
     content,
     images: Array.isArray(images) ? images : [],
+    hashtags: extractHashtags(content),
+    codeSnippet: sanitizeCodeSnippet(codeSnippet),
   });
 
   const populatedPost = await Post.findById(post._id)
@@ -94,7 +161,7 @@ export const createPost = asyncHandler(async (req, res) => {
 // @route   PUT /api/v1/posts/:id
 // @access  Private
 export const updatePost = asyncHandler(async (req, res) => {
-  const { content, images } = req.body;
+  const { content, images, codeSnippet } = req.body;
 
   const post = await Post.findById(req.params.id);
 
@@ -106,8 +173,14 @@ export const updatePost = asyncHandler(async (req, res) => {
     return res.status(403).json(new ApiResponse(403, null, 'Not authorized'));
   }
 
-  if (content !== undefined) post.content = content;
+  if (content !== undefined) {
+    post.content = content;
+    post.hashtags = extractHashtags(content);
+  }
   if (images !== undefined) post.images = images;
+  if (codeSnippet !== undefined) {
+    post.codeSnippet = sanitizeCodeSnippet(codeSnippet) || { language: '', filename: '', code: '' };
+  }
   await post.save();
 
   const updatedPost = await Post.findById(post._id)
@@ -174,6 +247,36 @@ export const likePost = asyncHandler(async (req, res) => {
 
   const [enriched] = await enrichPostsWithProfiles([updatedPost]);
   res.status(200).json(new ApiResponse(200, enriched, alreadyLiked ? 'Post unliked' : 'Post liked'));
+});
+
+// @desc    Bookmark / unbookmark post
+// @route   POST /api/v1/posts/:id/bookmark
+// @access  Private
+export const toggleBookmark = asyncHandler(async (req, res) => {
+  const post = await Post.findById(req.params.id);
+  if (!post) {
+    return res.status(404).json(new ApiResponse(404, null, 'Post not found'));
+  }
+
+  const userIdStr = req.user._id.toString();
+  const alreadyBookmarked = (post.bookmarks || []).some((id) => id.toString() === userIdStr);
+
+  if (alreadyBookmarked) {
+    post.bookmarks = post.bookmarks.filter((id) => id.toString() !== userIdStr);
+  } else {
+    post.bookmarks.push(req.user._id);
+  }
+
+  await post.save();
+
+  const updatedPost = await Post.findById(post._id)
+    .populate('author', 'username email')
+    .populate('likes', 'username email');
+
+  const [enriched] = await enrichPostsWithProfiles([updatedPost]);
+  res.status(200).json(
+    new ApiResponse(200, enriched, alreadyBookmarked ? 'Bookmark removed' : 'Post saved to bookmarks')
+  );
 });
 
 // @desc    Get post comments

@@ -23,22 +23,22 @@ const VerifyEmail = () => {
   }, [token]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-secondary-50 via-primary-50 to-accent-50 py-12 px-4">
-      <div className="max-w-md w-full card p-8 text-center space-y-6 animate-slide-up">
-        <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-primary-500 to-primary-700 rounded-2xl shadow-glow mx-auto">
+    <div className="min-h-screen flex items-center justify-center bg-secondary-50 dark:bg-secondary-950 py-12 px-4">
+      <div className="max-w-md w-full card p-8 text-center space-y-5 animate-slide-up">
+        <div className="inline-flex items-center justify-center w-14 h-14 bg-primary-600 dark:bg-primary-500 rounded-2xl shadow-soft mx-auto">
           {status === 'success' ? (
-            <CheckCircle className="w-8 h-8 text-white" />
+            <CheckCircle className="w-7 h-7 text-white" />
           ) : status === 'error' ? (
-            <XCircle className="w-8 h-8 text-white" />
+            <XCircle className="w-7 h-7 text-white" />
           ) : (
-            <Sparkles className="w-8 h-8 text-white animate-pulse" />
+            <Sparkles className="w-7 h-7 text-white animate-pulse" />
           )}
         </div>
-        <h2 className="text-2xl font-bold text-secondary-900">
+        <h2 className="text-2xl font-bold text-secondary-900 dark:text-white">
           {status === 'success' ? 'Email Verified' : status === 'error' ? 'Verification Failed' : 'Verifying Email'}
         </h2>
-        <p className="text-secondary-600">{message}</p>
-        <Link to="/login" className="btn btn-primary inline-block w-full">
+        <p className="text-secondary-600 dark:text-secondary-400">{message}</p>
+        <Link to="/login" className="btn btn-primary inline-flex w-full justify-center">
           Continue to Sign In
         </Link>
       </div>

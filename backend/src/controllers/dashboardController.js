@@ -2,11 +2,13 @@ import Connection from '../models/connection.model.js';
 import Post from '../models/post.model.js';
 import Project from '../models/project.model.js';
 import Profile from '../models/profile.model.js';
+import User from '../models/usermodel.js';
 import Notification from '../models/notification.model.js';
 import Conversation from '../models/conversation.model.js';
 import Message from '../models/message.model.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import asyncHandler from '../utils/asyncHandler.js';
+import { computeProfileCompletion } from './profileController.js';
 
 // @desc    Get dashboard statistics for authenticated user
 // @route   GET /api/v1/dashboard/stats
@@ -144,31 +146,87 @@ export const getPendingRequests = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, enriched, 'Pending requests fetched successfully'));
 });
 
-// @desc    Get recent messages & notifications summary for dashboard
+// @desc    Get recent messages, notifications, completion, suggested devs & trending projects
 // @route   GET /api/v1/dashboard/overview
 // @access  Private
 export const getDashboardOverview = asyncHandler(async (req, res) => {
   const userId = req.user._id;
 
-  const conversations = await Conversation.find({ participants: userId })
-    .populate('participants', 'username email')
-    .populate({
-      path: 'lastMessage',
-      populate: { path: 'sender', select: 'username' },
-    })
+  const [allConversationIds, conversations, notifications, myProfile, existingConns, suspendedUserIds] =
+    await Promise.all([
+      Conversation.find({ participants: userId }).distinct('_id'),
+      Conversation.find({ participants: userId })
+        .populate('participants', 'username email')
+        .populate({
+          path: 'lastMessage',
+          populate: { path: 'sender', select: 'username' },
+        })
+        .sort({ updatedAt: -1 })
+        .limit(5),
+      Notification.find({ recipient: userId })
+        .populate('relatedUser', 'username')
+        .sort({ createdAt: -1 })
+        .limit(5),
+      Profile.findOne({ user: userId }),
+      Connection.find({
+        $or: [{ requester: userId }, { receiver: userId }],
+        status: { $in: ['pending', 'accepted'] },
+      }).select('requester receiver'),
+      User.find({ $or: [{ isSuspended: true }, { role: 'admin' }] }).distinct('_id'),
+    ]);
+
+  const unreadMessagesCount =
+    allConversationIds.length > 0
+      ? await Message.countDocuments({
+          conversation: { $in: allConversationIds },
+          sender: { $ne: userId },
+          readBy: { $ne: userId },
+        })
+      : 0;
+
+  const excludedUserIds = new Set([
+    userId.toString(),
+    ...suspendedUserIds.map((id) => id.toString()),
+    ...(req.user.blockedUsers || []).map((id) => id.toString()),
+    ...existingConns.flatMap((c) => [c.requester.toString(), c.receiver.toString()]),
+  ]);
+
+  const mySkillsLower = new Set((myProfile?.skills || []).map((s) => s.toLowerCase()));
+
+  const candidateProfiles = await Profile.find({
+    user: { $nin: Array.from(excludedUserIds) },
+  })
+    .populate('user', 'username isOnline')
     .sort({ updatedAt: -1 })
-    .limit(5);
+    .limit(20);
 
-  const notifications = await Notification.find({ recipient: userId })
-    .populate('relatedUser', 'username')
-    .sort({ createdAt: -1 })
-    .limit(5);
+  const suggestedDevelopers = candidateProfiles
+    .filter((p) => p.user)
+    .map((p) => {
+      const overlap = (p.skills || []).filter((s) => mySkillsLower.has(s.toLowerCase())).length;
+      const matchPercent =
+        mySkillsLower.size > 0
+          ? Math.min(100, Math.round((overlap / Math.max(mySkillsLower.size, 1)) * 100))
+          : 0;
+      return {
+        ...p.toObject(),
+        sharedSkillsCount: overlap,
+        matchPercent,
+      };
+    })
+    .sort((a, b) => b.sharedSkillsCount - a.sharedSkillsCount)
+    .slice(0, 4);
 
-  const unreadMessagesCount = await Message.countDocuments({
-    conversation: { $in: conversations.map((c) => c._id) },
-    sender: { $ne: userId },
-    readBy: { $ne: userId },
-  });
+  const trendingProjects = await Project.find({ status: { $in: ['open', 'in-progress'] } })
+    .populate('owner', 'username')
+    .select('title description category status requiredSkills members owner createdAt updatedAt')
+    .sort({ updatedAt: -1 })
+    .limit(12)
+    .then((list) =>
+      list
+        .sort((a, b) => (b.members?.length || 0) - (a.members?.length || 0))
+        .slice(0, 4)
+    );
 
   res.status(200).json(
     new ApiResponse(
@@ -177,6 +235,9 @@ export const getDashboardOverview = asyncHandler(async (req, res) => {
         recentConversations: conversations,
         recentNotifications: notifications,
         unreadMessagesCount,
+        profileCompletion: computeProfileCompletion(myProfile),
+        suggestedDevelopers,
+        trendingProjects,
       },
       'Dashboard overview fetched successfully'
     )

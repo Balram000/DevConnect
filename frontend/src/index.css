@@ -3,6 +3,10 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
   body {
     @apply bg-secondary-50 text-secondary-900 antialiased dark:bg-secondary-950 dark:text-secondary-100;
   }
@@ -14,81 +18,85 @@
 
 @layer components {
   .btn {
-    @apply px-5 py-2.5 rounded-xl font-medium transition-all duration-200 ease-in-out;
-    @apply focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500;
+    @apply inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ease-out;
+    @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-primary-500 dark:focus-visible:ring-offset-secondary-950;
     @apply disabled:opacity-50 disabled:cursor-not-allowed;
   }
 
   .btn-primary {
-    @apply bg-gradient-to-r from-primary-600 to-primary-700 text-white;
-    @apply hover:from-primary-700 hover:to-primary-800 hover:shadow-glow;
-    @apply active:scale-[0.98];
+    @apply bg-primary-600 text-white shadow-soft;
+    @apply hover:bg-primary-700 active:scale-[0.99];
+    @apply dark:bg-primary-500 dark:hover:bg-primary-600;
   }
 
   .btn-secondary {
-    @apply bg-white text-secondary-700 border border-secondary-200 dark:bg-secondary-800 dark:text-secondary-100 dark:border-secondary-700;
-    @apply hover:bg-secondary-50 hover:border-secondary-300 dark:hover:bg-secondary-700;
-    @apply active:scale-[0.98];
+    @apply bg-white text-secondary-700 border border-secondary-200 shadow-soft;
+    @apply hover:bg-secondary-50 hover:border-secondary-300 active:scale-[0.99];
+    @apply dark:bg-secondary-800/90 dark:text-secondary-100 dark:border-secondary-700 dark:hover:bg-secondary-800;
   }
 
   .btn-accent {
-    @apply bg-gradient-to-r from-accent-500 to-accent-600 text-white;
-    @apply hover:from-accent-600 hover:to-accent-700 hover:shadow-glow;
-    @apply active:scale-[0.98];
+    @apply bg-accent-600 text-white shadow-soft;
+    @apply hover:bg-accent-700 active:scale-[0.99];
+  }
+
+  .btn-danger {
+    @apply bg-red-600 text-white shadow-soft hover:bg-red-700 active:scale-[0.99];
   }
 
   .btn-ghost {
-    @apply text-secondary-600 hover:bg-secondary-100 dark:text-secondary-300 dark:hover:bg-secondary-800;
-    @apply active:scale-[0.98];
+    @apply text-secondary-600 hover:bg-secondary-100 hover:text-secondary-900;
+    @apply dark:text-secondary-300 dark:hover:bg-secondary-800 dark:hover:text-white;
+    @apply active:scale-[0.99];
   }
 
   .input {
-    @apply w-full px-4 py-3 rounded-xl border border-secondary-200 dark:border-secondary-700;
-    @apply bg-white text-secondary-900 placeholder-secondary-400 dark:bg-secondary-800 dark:text-secondary-100;
-    @apply focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent;
-    @apply transition-all duration-200;
-    @apply disabled:bg-secondary-50 dark:disabled:bg-secondary-900 disabled:cursor-not-allowed;
-  }
-
-  .input:focus {
-    @apply shadow-soft;
+    @apply w-full px-3.5 py-2.5 rounded-xl border border-secondary-200 dark:border-secondary-700;
+    @apply bg-white text-secondary-900 placeholder-secondary-400 dark:bg-secondary-900 dark:text-secondary-100 dark:placeholder-secondary-500;
+    @apply focus:outline-none focus:ring-2 focus:ring-primary-500/40 focus:border-primary-500 dark:focus:border-primary-400;
+    @apply transition-colors duration-150;
+    @apply disabled:bg-secondary-100 dark:disabled:bg-secondary-800/60 disabled:cursor-not-allowed;
   }
 
   .card {
-    @apply bg-white dark:bg-secondary-900 rounded-2xl shadow-soft border border-secondary-100 dark:border-secondary-800;
-    @apply transition-all duration-300;
+    @apply bg-white dark:bg-secondary-900 rounded-2xl shadow-soft border border-secondary-200/80 dark:border-secondary-800;
+    @apply transition-shadow duration-200;
   }
 
   .card:hover {
     @apply shadow-medium;
   }
 
+  .surface-muted {
+    @apply bg-secondary-50 dark:bg-secondary-800/60 border border-secondary-200/70 dark:border-secondary-800;
+  }
+
   .badge {
-    @apply inline-flex items-center px-3 py-1 rounded-full text-xs font-medium;
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
   }
 
   .badge-primary {
-    @apply bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300;
+    @apply bg-primary-50 text-primary-700 border border-primary-200/60 dark:bg-primary-950/60 dark:text-primary-300 dark:border-primary-800/60;
   }
 
   .badge-accent {
-    @apply bg-accent-100 text-accent-700 dark:bg-accent-900/40 dark:text-accent-300;
+    @apply bg-accent-50 text-accent-700 border border-accent-200/60 dark:bg-accent-950/60 dark:text-accent-300 dark:border-accent-800/60;
   }
 
   .badge-success {
-    @apply bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300;
+    @apply bg-emerald-50 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/60;
   }
 
   .badge-warning {
-    @apply bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300;
+    @apply bg-amber-50 text-amber-700 border border-amber-200/60 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60;
   }
 
   .badge-danger {
-    @apply bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300;
+    @apply bg-red-50 text-red-700 border border-red-200/60 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800/60;
   }
 
   .skeleton {
-    @apply bg-secondary-200 dark:bg-secondary-800 animate-pulse rounded;
+    @apply bg-secondary-200/80 dark:bg-secondary-800 animate-pulse rounded-xl;
   }
 
   .divider {

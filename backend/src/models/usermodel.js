@@ -65,6 +65,13 @@ const userSchema = new mongoose.Schema(
       default: Date.now,
     },
 
+    blockedUsers: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
+
     emailVerificationToken: String,
     resetPasswordToken: String,
     resetPasswordExpire: Date,
@@ -75,6 +82,9 @@ const userSchema = new mongoose.Schema(
     toObject: { virtuals: true },
   }
 );
+
+userSchema.index({ role: 1, isSuspended: 1 });
+userSchema.index({ isOnline: 1, lastSeen: -1 });
 
 userSchema.virtual("profile", {
   ref: "Profile",

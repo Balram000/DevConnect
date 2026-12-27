@@ -92,6 +92,12 @@ export const sendConnectionRequest = asyncHandler(async (req, res) => {
     return res.status(400).json(new ApiResponse(400, null, 'Cannot send request to yourself'));
   }
 
+  const iBlocked = (req.user.blockedUsers || []).some((id) => id.toString() === userId);
+  const theyBlocked = (targetUser.blockedUsers || []).some((id) => id.toString() === req.user._id.toString());
+  if (iBlocked || theyBlocked) {
+    return res.status(403).json(new ApiResponse(403, null, 'Cannot send connection request to this user'));
+  }
+
   const existingConnection = await Connection.findOne({
     $or: [
       { requester: req.user._id, receiver: userId },
@@ -223,79 +229,120 @@ export const removeConnection = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, null, 'Connection removed'));
 });
 
-// @desc    Discover developers by name, username, skills, location, experience
+// @desc    Discover developers by name, username, skills, technology, location, experience
 // @route   GET /api/v1/connections/discover
 // @access  Private
 export const discoverDevelopers = asyncHandler(async (req, res) => {
-  const { search, skills, location, experience, page = 1, limit = 12 } = req.query;
+  const { search, skills, tech, location, experience, page = 1, limit = 12 } = req.query;
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 12));
   const skip = (pageNum - 1) * limitNum;
 
-  const activeUsers = await User.find({
-    _id: { $ne: req.user._id },
-    isSuspended: { $ne: true },
-  }).select('_id username email role isOnline lastSeen createdAt');
+  const blockedIds = (req.user.blockedUsers || []).map((id) => id);
 
-  const activeUserIds = activeUsers.map((u) => u._id);
-  const filter = { user: { $in: activeUserIds } };
-
-  if (skills) {
-    const skillArray = skills
+  const profileMatch = {};
+  const combinedSkills = [skills, tech].filter(Boolean).join(',');
+  if (combinedSkills) {
+    const skillArray = combinedSkills
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean)
       .map((s) => new RegExp(escapeRegex(s), 'i'));
     if (skillArray.length > 0) {
-      filter.skills = { $in: skillArray };
+      profileMatch.skills = { $in: skillArray };
     }
   }
 
   if (location && location.trim()) {
-    filter.location = new RegExp(escapeRegex(location.trim()), 'i');
-  }
-
-  if (search && search.trim()) {
-    const regex = new RegExp(escapeRegex(search.trim()), 'i');
-    const matchingUserIds = activeUsers
-      .filter((u) => regex.test(u.username) || regex.test(u.email))
-      .map((u) => u._id);
-
-    filter.$or = [
-      { fullName: regex },
-      { bio: regex },
-      { skills: regex },
-      ...(matchingUserIds.length > 0 ? [{ user: { $in: matchingUserIds } }] : []),
-    ];
+    profileMatch.location = new RegExp(escapeRegex(location.trim()), 'i');
   }
 
   if (experience === 'experienced') {
-    filter['experience.0'] = { $exists: true };
+    profileMatch['experience.0'] = { $exists: true };
   } else if (experience === 'entry') {
-    filter['experience.0'] = { $exists: false };
+    profileMatch['experience.0'] = { $exists: false };
   } else if (experience && experience.trim() && experience !== 'all') {
     const expRegex = new RegExp(escapeRegex(experience.trim()), 'i');
-    filter.$and = [
-      ...(filter.$and || []),
+    profileMatch.$and = [
+      ...(profileMatch.$and || []),
       { $or: [{ 'experience.title': expRegex }, { 'experience.company': expRegex }] },
     ];
   }
 
-  const total = await Profile.countDocuments(filter);
-  const profiles = await Profile.find(filter)
-    .populate('user', 'username email role isOnline lastSeen createdAt')
-    .sort({ updatedAt: -1 })
-    .skip(skip)
-    .limit(limitNum);
+  const pipeline = [
+    ...(Object.keys(profileMatch).length > 0 ? [{ $match: profileMatch }] : []),
+    {
+      $lookup: {
+        from: 'users',
+        localField: 'user',
+        foreignField: '_id',
+        as: 'user',
+      },
+    },
+    { $unwind: '$user' },
+    {
+      $match: {
+        'user._id': { $ne: req.user._id, $nin: blockedIds },
+        'user.isSuspended': { $ne: true },
+        'user.blockedUsers': { $ne: req.user._id },
+      },
+    },
+  ];
+
+  if (search && search.trim()) {
+    const regex = new RegExp(escapeRegex(search.trim()), 'i');
+    pipeline.push({
+      $match: {
+        $or: [
+          { fullName: regex },
+          { bio: regex },
+          { skills: regex },
+          { 'user.username': regex },
+        ],
+      },
+    });
+  }
+
+  pipeline.push(
+    {
+      $project: {
+        'user.password': 0,
+        'user.emailVerificationToken': 0,
+        'user.resetPasswordToken': 0,
+        'user.resetPasswordExpire': 0,
+        'user.blockedUsers': 0,
+      },
+    },
+    { $sort: { updatedAt: -1 } },
+    {
+      $facet: {
+        metadata: [{ $count: 'total' }],
+        data: [{ $skip: skip }, { $limit: limitNum }],
+      },
+    }
+  );
+
+  const [aggResult] = await Profile.aggregate(pipeline);
+  const total = aggResult?.metadata?.[0]?.total || 0;
+  const profiles = aggResult?.data || [];
+
+  const myProfile = await Profile.findOne({ user: req.user._id }).select('skills');
+  const mySkillsLower = new Set((myProfile?.skills || []).map((s) => s.toLowerCase()));
 
   // Attach connection status with current user
   const targetIds = profiles.map((p) => p.user?._id).filter(Boolean);
-  const myConns = await Connection.find({
-    $or: [
-      { requester: req.user._id, receiver: { $in: targetIds } },
-      { receiver: req.user._id, requester: { $in: targetIds } },
-    ],
-  });
+  const [myConns, projectCounts] = await Promise.all([
+    Connection.find({
+      $or: [
+        { requester: req.user._id, receiver: { $in: targetIds } },
+        { receiver: req.user._id, requester: { $in: targetIds } },
+      ],
+    }),
+    Project.aggregate([
+      { $match: { owner: { $in: targetIds } } },
+      { $group: { _id: '$owner', count: { $sum: 1 } } },
+    ]),
+  ]);
 
   const connMap = new Map();
   for (const c of myConns) {
@@ -311,21 +358,24 @@ export const discoverDevelopers = asyncHandler(async (req, res) => {
     connMap.set(otherId, { status, connectionId: c._id });
   }
 
-  // Also fetch project counts for displayed developers
-  const projectCounts = await Project.aggregate([
-    { $match: { owner: { $in: targetIds } } },
-    { $group: { _id: '$owner', count: { $sum: 1 } } },
-  ]);
   const projectCountMap = new Map(projectCounts.map((p) => [p._id.toString(), p.count]));
 
   const enrichedProfiles = profiles.map((p) => {
     const uid = p.user?._id?.toString();
     const connInfo = connMap.get(uid) || { status: 'none', connectionId: null };
+    const sharedSkills = (p.skills || []).filter((s) => mySkillsLower.has(s.toLowerCase()));
+    const matchPercent =
+      mySkillsLower.size > 0
+        ? Math.min(100, Math.round((sharedSkills.length / Math.max(mySkillsLower.size, 1)) * 100))
+        : 0;
+
     return {
-      ...p.toObject(),
+      ...p,
       connectionStatus: connInfo.status,
       connectionId: connInfo.connectionId,
       projectsCount: projectCountMap.get(uid) || 0,
+      sharedSkills,
+      matchPercent,
     };
   });
 

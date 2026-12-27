@@ -1,5 +1,73 @@
 import mongoose from "mongoose";
 
+const taskSchema = new mongoose.Schema(
+  {
+    title: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 140,
+    },
+    description: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: "",
+    },
+    status: {
+      type: String,
+      enum: ["todo", "in-progress", "review", "done"],
+      default: "todo",
+    },
+    priority: {
+      type: String,
+      enum: ["low", "medium", "high", "urgent"],
+      default: "medium",
+    },
+    assignee: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    dueDate: {
+      type: Date,
+      default: null,
+    },
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+  },
+  { timestamps: true }
+);
+
+const milestoneSchema = new mongoose.Schema(
+  {
+    title: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 140,
+    },
+    description: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: "",
+    },
+    dueDate: {
+      type: Date,
+      default: null,
+    },
+    status: {
+      type: String,
+      enum: ["planned", "in-progress", "completed"],
+      default: "planned",
+    },
+  },
+  { timestamps: true }
+);
+
 const projectSchema = new mongoose.Schema(
   {
     owner: {
@@ -68,6 +136,14 @@ const projectSchema = new mongoose.Schema(
         },
       },
     ],
+    tasks: [taskSchema],
+    milestones: [milestoneSchema],
+    bookmarks: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
     activity: [
       {
         user: {
@@ -95,6 +171,7 @@ projectSchema.index({ owner: 1 });
 projectSchema.index({ category: 1 });
 projectSchema.index({ status: 1 });
 projectSchema.index({ requiredSkills: 1 });
+projectSchema.index({ bookmarks: 1 });
 projectSchema.index({ title: "text", description: "text" });
 
 const Project = mongoose.model("Project", projectSchema);

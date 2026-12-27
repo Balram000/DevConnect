@@ -1,5 +1,6 @@
 import User from '../models/usermodel.js';
 import Profile from '../models/profile.model.js';
+import Connection from '../models/connection.model.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { getPagination, paginateResults } from '../utils/pagination.js';
@@ -12,18 +13,23 @@ export const getAllUsers = asyncHandler(async (req, res) => {
   const { page = 1, limit = 10, search, skills } = req.query;
   const { skip, limit: limitNum } = getPagination(page, limit);
 
-  const userFilter = { role: 'user', isSuspended: { $ne: true } };
+  const andConditions = [
+    { role: 'user', isSuspended: { $ne: true } },
+    ...(req.user.blockedUsers?.length ? [{ _id: { $nin: req.user.blockedUsers } }] : []),
+  ];
 
-  if (search) {
+  if (search && search.trim()) {
     const regex = new RegExp(escapeRegex(search.trim()), 'i');
     const matchingProfiles = await Profile.find({ fullName: regex }).select('user');
     const profileUserIds = matchingProfiles.map((p) => p.user);
 
-    userFilter.$or = [
-      { username: regex },
-      { email: regex },
-      ...(profileUserIds.length > 0 ? [{ _id: { $in: profileUserIds } }] : []),
-    ];
+    andConditions.push({
+      $or: [
+        { username: regex },
+        { email: regex },
+        ...(profileUserIds.length > 0 ? [{ _id: { $in: profileUserIds } }] : []),
+      ],
+    });
   }
 
   if (skills) {
@@ -36,11 +42,11 @@ export const getAllUsers = asyncHandler(async (req, res) => {
     if (skillArray.length > 0) {
       const skilledProfiles = await Profile.find({ skills: { $in: skillArray } }).select('user');
       const skilledUserIds = skilledProfiles.map((p) => p.user);
-      userFilter._id = userFilter._id
-        ? { $in: skilledUserIds.filter((id) => String(id) === String(userFilter._id)) }
-        : { $in: skilledUserIds };
+      andConditions.push({ _id: { $in: skilledUserIds } });
     }
   }
+
+  const userFilter = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
 
   const total = await User.countDocuments(userFilter);
   const users = await User.find(userFilter)
@@ -99,19 +105,28 @@ export const updateUser = asyncHandler(async (req, res) => {
   }
 
   if (username && username !== user.username) {
-    const existingUser = await User.findOne({ username });
+    const cleanUsername = username.trim();
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(cleanUsername)) {
+      return res.status(400).json(new ApiResponse(400, null, 'Username must be 3-20 characters (letters, numbers, underscores)'));
+    }
+    const existingUser = await User.findOne({ username: cleanUsername });
     if (existingUser) {
       return res.status(400).json(new ApiResponse(400, null, 'Username already taken'));
     }
-    user.username = username;
+    user.username = cleanUsername;
   }
 
-  if (email && email !== user.email) {
-    const existingUser = await User.findOne({ email: email.toLowerCase() });
+  if (email && email.toLowerCase() !== user.email) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json(new ApiResponse(400, null, 'Invalid email format'));
+    }
+    const existingUser = await User.findOne({ email: cleanEmail });
     if (existingUser) {
       return res.status(400).json(new ApiResponse(400, null, 'Email already taken'));
     }
-    user.email = email.toLowerCase();
+    user.email = cleanEmail;
+    user.isEmailVerified = false;
   }
 
   await user.save();
@@ -174,4 +189,57 @@ export const searchUsers = asyncHandler(async (req, res) => {
   }));
 
   res.status(200).json(new ApiResponse(200, { users: enrichedUsers }, 'Search results'));
+});
+
+// @desc    Get blocked users list
+// @route   GET /api/v1/users/blocked
+// @access  Private
+export const getBlockedUsers = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user._id).populate('blockedUsers', 'username email');
+  const blocked = user?.blockedUsers || [];
+  const profiles = await Profile.find({ user: { $in: blocked.map((b) => b._id) } }).select('user fullName avatar');
+  const profileMap = new Map(profiles.map((p) => [p.user.toString(), p]));
+
+  const result = blocked.map((b) => ({
+    ...b.toObject(),
+    profile: profileMap.get(b._id.toString()) || null,
+  }));
+
+  res.status(200).json(new ApiResponse(200, result, 'Blocked users fetched'));
+});
+
+// @desc    Block a user
+// @route   POST /api/v1/users/:id/block
+// @access  Private
+export const blockUser = asyncHandler(async (req, res) => {
+  const targetId = req.params.id;
+  if (targetId === req.user._id.toString()) {
+    return res.status(400).json(new ApiResponse(400, null, 'You cannot block yourself'));
+  }
+
+  const targetUser = await User.findById(targetId);
+  if (!targetUser) {
+    return res.status(404).json(new ApiResponse(404, null, 'User not found'));
+  }
+
+  await Promise.all([
+    User.findByIdAndUpdate(req.user._id, { $addToSet: { blockedUsers: targetId } }),
+    Connection.deleteMany({
+      $or: [
+        { requester: req.user._id, receiver: targetId },
+        { requester: targetId, receiver: req.user._id },
+      ],
+    }),
+  ]);
+
+  res.status(200).json(new ApiResponse(200, { blockedUserId: targetId }, 'User blocked successfully'));
+});
+
+// @desc    Unblock a user
+// @route   DELETE /api/v1/users/:id/block
+// @access  Private
+export const unblockUser = asyncHandler(async (req, res) => {
+  const targetId = req.params.id;
+  await User.findByIdAndUpdate(req.user._id, { $pull: { blockedUsers: targetId } });
+  res.status(200).json(new ApiResponse(200, { unblockedUserId: targetId }, 'User unblocked successfully'));
 });

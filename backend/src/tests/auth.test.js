@@ -101,9 +101,11 @@ describe('Auth Endpoints', () => {
       expect(forgotRes.statusCode).toBe(200);
       const updatedUser = await User.findById(user._id);
       expect(updatedUser.resetPasswordToken).toBeTruthy();
+      expect(forgotRes.body.data?.resetToken).toBeTruthy();
+      expect(updatedUser.resetPasswordToken).not.toBe(forgotRes.body.data.resetToken);
 
       const resetRes = await request(app)
-        .post(`/api/v1/auth/reset-password/${updatedUser.resetPasswordToken}`)
+        .post(`/api/v1/auth/reset-password/${forgotRes.body.data.resetToken}`)
         .send({ password: 'newpassword123' });
 
       expect(resetRes.statusCode).toBe(200);

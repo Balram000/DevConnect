@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import api, { getErrorMessage } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { Avatar, DetailSkeleton, EmptyState, Modal } from '../components/ui';
 import toast from 'react-hot-toast';
 import {
   ArrowLeft,
@@ -15,6 +16,11 @@ import {
   X,
   Clock,
   Flag,
+  Bookmark,
+  CheckSquare,
+  Milestone,
+  Plus,
+  Send,
 } from 'lucide-react';
 
 const CATEGORIES = [
@@ -26,6 +32,13 @@ const CATEGORIES = [
   'Security',
   'Other',
 ];
+
+const PRIORITY_BADGE = {
+  low: 'badge-primary',
+  medium: 'badge-accent',
+  high: 'badge-warning',
+  urgent: 'badge-danger',
+};
 
 const ProjectDetail = () => {
   const { id } = useParams();
@@ -39,6 +52,30 @@ const ProjectDetail = () => {
   const [joinMessage, setJoinMessage] = useState('');
   const [joinRole, setJoinRole] = useState('Contributor');
   const [showJoinModal, setShowJoinModal] = useState(false);
+
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteSearch, setInviteSearch] = useState('');
+  const [inviteCandidates, setInviteCandidates] = useState([]);
+  const [inviteUserId, setInviteUserId] = useState('');
+  const [inviteRole, setInviteRole] = useState('Contributor');
+  const [inviteMessage, setInviteMessage] = useState('');
+
+  const [showTaskForm, setShowTaskForm] = useState(false);
+  const [taskForm, setTaskForm] = useState({
+    title: '',
+    description: '',
+    priority: 'medium',
+    assignee: '',
+    dueDate: '',
+  });
+
+  const [showMilestoneForm, setShowMilestoneForm] = useState(false);
+  const [milestoneForm, setMilestoneForm] = useState({
+    title: '',
+    description: '',
+    dueDate: '',
+  });
+
   const [editForm, setEditForm] = useState({
     title: '',
     description: '',
@@ -49,11 +86,7 @@ const ProjectDetail = () => {
     liveDemoUrl: '',
   });
 
-  useEffect(() => {
-    fetchProject();
-  }, [id]);
-
-  const fetchProject = async () => {
+  const fetchProject = useCallback(async () => {
     setLoading(true);
     try {
       const res = await api.get(`/projects/${id}`);
@@ -73,7 +106,11 @@ const ProjectDetail = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    fetchProject();
+  }, [fetchProject]);
 
   const handleUpdate = async (e) => {
     e.preventDefault();
@@ -101,6 +138,16 @@ const ProjectDetail = () => {
     }
   };
 
+  const handleToggleBookmark = async () => {
+    try {
+      const res = await api.post(`/projects/${id}/bookmark`);
+      setProject((prev) => ({ ...prev, bookmarks: res.data.data.bookmarks }));
+      toast.success(res.data.message);
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to save project'));
+    }
+  };
+
   const handleRequestJoin = async (e) => {
     e.preventDefault();
     try {
@@ -114,6 +161,53 @@ const ProjectDetail = () => {
       fetchProject();
     } catch (error) {
       toast.error(getErrorMessage(error, 'Failed to send request'));
+    }
+  };
+
+  const openInviteModal = async () => {
+    setShowInviteModal(true);
+    try {
+      const res = await api.get('/users?limit=25');
+      const memberIds = new Set((project?.members || []).map((m) => m._id));
+      setInviteCandidates((res.data.data.data || []).filter((u) => !memberIds.has(u._id)));
+    } catch {
+      setInviteCandidates([]);
+    }
+  };
+
+  const handleSearchInviteUsers = async (query) => {
+    setInviteSearch(query);
+    try {
+      const res = query.trim()
+        ? await api.get('/users/search', { params: { q: query } })
+        : await api.get('/users?limit=25');
+      const list = query.trim() ? res.data.data.users : res.data.data.data;
+      const memberIds = new Set((project?.members || []).map((m) => m._id));
+      setInviteCandidates((list || []).filter((u) => !memberIds.has(u._id)));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSendInvite = async (e) => {
+    e.preventDefault();
+    if (!inviteUserId) {
+      toast.error('Please select a developer to invite');
+      return;
+    }
+    try {
+      await api.post(`/collaborations/${id}/invite`, {
+        userId: inviteUserId,
+        role: inviteRole,
+        message: inviteMessage,
+      });
+      toast.success('Invitation sent!');
+      setShowInviteModal(false);
+      setInviteUserId('');
+      setInviteMessage('');
+      fetchProject();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to send invitation'));
     }
   };
 
@@ -147,6 +241,70 @@ const ProjectDetail = () => {
     }
   };
 
+  const handleAddTask = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post(`/projects/${id}/tasks`, taskForm);
+      toast.success('Task added');
+      setTaskForm({ title: '', description: '', priority: 'medium', assignee: '', dueDate: '' });
+      setShowTaskForm(false);
+      fetchProject();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to add task'));
+    }
+  };
+
+  const handleTaskStatusChange = async (taskId, status) => {
+    try {
+      await api.put(`/projects/${id}/tasks/${taskId}`, { status });
+      fetchProject();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to update task'));
+    }
+  };
+
+  const handleDeleteTask = async (taskId) => {
+    try {
+      await api.delete(`/projects/${id}/tasks/${taskId}`);
+      toast.success('Task deleted');
+      fetchProject();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to delete task'));
+    }
+  };
+
+  const handleAddMilestone = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post(`/projects/${id}/milestones`, milestoneForm);
+      toast.success('Milestone added');
+      setMilestoneForm({ title: '', description: '', dueDate: '' });
+      setShowMilestoneForm(false);
+      fetchProject();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to add milestone'));
+    }
+  };
+
+  const handleMilestoneStatusChange = async (milestoneId, status) => {
+    try {
+      await api.put(`/projects/${id}/milestones/${milestoneId}`, { status });
+      fetchProject();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to update milestone'));
+    }
+  };
+
+  const handleDeleteMilestone = async (milestoneId) => {
+    try {
+      await api.delete(`/projects/${id}/milestones/${milestoneId}`);
+      toast.success('Milestone deleted');
+      fetchProject();
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Failed to delete milestone'));
+    }
+  };
+
   const handleReportProject = async () => {
     const reason = window.prompt('Reason for reporting this project:');
     if (!reason || !reason.trim()) return;
@@ -159,39 +317,40 @@ const ProjectDetail = () => {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-200 border-t-primary-600"></div>
-      </div>
-    );
+    return <DetailSkeleton />;
   }
 
   if (!project) {
     return (
-      <div className="card p-12 text-center">
-        <h2 className="text-xl font-semibold text-secondary-900">Project not found</h2>
-        <Link to="/projects" className="btn btn-primary mt-4 inline-block">
-          Back to Projects
-        </Link>
-      </div>
+      <EmptyState
+        icon={Users}
+        title="Project not found"
+        description="This project may have been deleted or moved."
+        action={
+          <Link to="/projects" className="btn btn-primary">
+            Back to Projects
+          </Link>
+        }
+      />
     );
   }
 
   const isOwner = project.owner?._id === currentUserId;
-  const isMember = project.members?.some((m) => m._id === currentUserId);
+  const isMember = isOwner || project.members?.some((m) => m._id === currentUserId);
+  const isBookmarked = project.bookmarks?.some((b) => (b._id || b) === currentUserId);
   const roleMap = new Map((project.memberRoles || []).map((mr) => [mr.user, mr.role]));
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 animate-slide-up">
-      <Link to="/projects" className="inline-flex items-center gap-2 text-sm text-secondary-600 hover:text-primary-600">
+      <Link to="/projects" className="inline-flex items-center gap-2 text-sm text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400">
         <ArrowLeft className="w-4 h-4" />
         Back to Projects
       </Link>
 
-      <div className="card p-8 space-y-6">
+      <div className="card p-6 sm:p-8 space-y-6">
         {editing ? (
           <form onSubmit={handleUpdate} className="space-y-4">
-            <h2 className="text-2xl font-bold text-secondary-900">Edit Project</h2>
+            <h2 className="text-2xl font-bold text-secondary-900 dark:text-white">Edit Project</h2>
             <input
               type="text"
               required
@@ -233,7 +392,7 @@ const ProjectDetail = () => {
               value={editForm.requiredSkills}
               onChange={(e) => setEditForm({ ...editForm, requiredSkills: e.target.value })}
             />
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <input
                 type="url"
                 className="input"
@@ -266,23 +425,37 @@ const ProjectDetail = () => {
                   <span className="badge badge-accent">{project.category}</span>
                   <span className="badge badge-success">{project.status}</span>
                 </div>
-                <h1 className="text-3xl font-bold text-secondary-900">{project.title}</h1>
-                <p className="text-sm text-secondary-500 mt-1">
+                <h1 className="text-3xl font-bold text-secondary-900 dark:text-white">{project.title}</h1>
+                <p className="text-sm text-secondary-500 dark:text-secondary-400 mt-1">
                   Created by{' '}
-                  <Link to={`/profile/${project.owner?._id}`} className="text-primary-600 font-medium hover:underline">
+                  <Link to={`/profile/${project.owner?._id}`} className="text-primary-600 dark:text-primary-400 font-medium hover:underline">
                     @{project.owner?.username}
                   </Link>
                 </p>
               </div>
 
               <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleBookmark}
+                  className={`btn btn-secondary flex items-center gap-1.5 ${
+                    isBookmarked ? 'text-primary-600 dark:text-primary-400' : ''
+                  }`}
+                >
+                  <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
+                  {isBookmarked ? 'Saved' : 'Save'}
+                </button>
                 {isOwner ? (
                   <>
+                    <button onClick={openInviteModal} className="btn btn-primary flex items-center gap-2">
+                      <Send className="w-4 h-4" />
+                      Invite
+                    </button>
                     <button onClick={() => setEditing(true)} className="btn btn-secondary flex items-center gap-2">
                       <Edit className="w-4 h-4" />
                       Edit
                     </button>
-                    <button onClick={handleDelete} className="btn btn-secondary text-red-600 flex items-center gap-2">
+                    <button onClick={handleDelete} className="btn btn-secondary text-red-600 dark:text-red-400 flex items-center gap-2">
                       <Trash2 className="w-4 h-4" />
                       Delete
                     </button>
@@ -296,9 +469,11 @@ const ProjectDetail = () => {
                       </button>
                     )}
                     {project.myCollaborationRequest?.status === 'pending' && (
-                      <span className="badge badge-warning py-2 px-4">Join Request Pending</span>
+                      <span className="badge badge-warning py-2 px-4">
+                        {project.myCollaborationRequest.type === 'invitation' ? 'Invitation Pending' : 'Join Request Pending'}
+                      </span>
                     )}
-                    <button onClick={handleReportProject} className="btn btn-ghost text-red-600" title="Report Project">
+                    <button onClick={handleReportProject} className="btn btn-ghost text-red-600 dark:text-red-400" title="Report Project">
                       <Flag className="w-4 h-4" />
                     </button>
                   </>
@@ -309,12 +484,12 @@ const ProjectDetail = () => {
             {project.images?.length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {project.images.map((img, i) => (
-                  <img key={i} src={img} alt="Project" className="rounded-xl max-h-64 w-full object-cover border" />
+                  <img key={i} src={img} alt="Project" loading="lazy" className="rounded-xl max-h-64 w-full object-cover border border-secondary-200 dark:border-secondary-800" />
                 ))}
               </div>
             )}
 
-            <p className="text-secondary-700 leading-relaxed whitespace-pre-wrap">{project.description}</p>
+            <p className="text-secondary-700 dark:text-secondary-300 leading-relaxed whitespace-pre-wrap">{project.description}</p>
 
             <div className="flex flex-wrap gap-2">
               {project.requiredSkills?.map((skill, idx) => (
@@ -340,25 +515,265 @@ const ProjectDetail = () => {
         )}
       </div>
 
+      {/* Tasks & Milestones */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Tasks */}
+        <div className="card p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-secondary-900 dark:text-white flex items-center gap-2">
+              <CheckSquare className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+              Tasks ({project.tasks?.length || 0})
+            </h2>
+            {isMember && (
+              <button
+                type="button"
+                onClick={() => setShowTaskForm((p) => !p)}
+                className="btn btn-secondary text-xs py-1.5 px-3 gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Task
+              </button>
+            )}
+          </div>
+
+          {showTaskForm && isMember && (
+            <form onSubmit={handleAddTask} className="p-4 rounded-xl surface-muted space-y-3">
+              <input
+                type="text"
+                required
+                minLength={2}
+                placeholder="Task title *"
+                className="input text-sm"
+                value={taskForm.title}
+                onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
+              />
+              <textarea
+                rows={2}
+                placeholder="Description (optional)"
+                className="input text-sm"
+                value={taskForm.description}
+                onChange={(e) => setTaskForm({ ...taskForm, description: e.target.value })}
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <select
+                  className="input text-xs"
+                  value={taskForm.priority}
+                  onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value })}
+                >
+                  <option value="low">Low Priority</option>
+                  <option value="medium">Medium Priority</option>
+                  <option value="high">High Priority</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+                <select
+                  className="input text-xs"
+                  value={taskForm.assignee}
+                  onChange={(e) => setTaskForm({ ...taskForm, assignee: e.target.value })}
+                >
+                  <option value="">Unassigned</option>
+                  {project.members?.map((m) => (
+                    <option key={m._id} value={m._id}>
+                      @{m.username}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="date"
+                  className="input text-xs"
+                  value={taskForm.dueDate}
+                  onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })}
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowTaskForm(false)} className="btn btn-secondary text-xs py-1.5">
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary text-xs py-1.5">
+                  Create Task
+                </button>
+              </div>
+            </form>
+          )}
+
+          {(project.tasks || []).length === 0 ? (
+            <p className="text-sm text-secondary-400 dark:text-secondary-500">No tasks created yet.</p>
+          ) : (
+            <div className="space-y-3 max-h-80 overflow-y-auto">
+              {project.tasks.map((task) => (
+                <div key={task._id} className="p-3 rounded-xl surface-muted space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className={`text-sm font-semibold ${task.status === 'done' ? 'line-through text-secondary-400' : 'text-secondary-900 dark:text-white'}`}>
+                        {task.title}
+                      </p>
+                      {task.description && (
+                        <p className="text-xs text-secondary-500 dark:text-secondary-400 mt-0.5">{task.description}</p>
+                      )}
+                    </div>
+                    <span className={`badge ${PRIORITY_BADGE[task.priority] || 'badge-primary'} text-[10px] uppercase`}>
+                      {task.priority}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="text-secondary-500 dark:text-secondary-400 flex items-center gap-2">
+                      {task.assignee?.username && <span>@{task.assignee.username}</span>}
+                      {task.dueDate && <span>Due {new Date(task.dueDate).toLocaleDateString()}</span>}
+                    </div>
+                    {isMember ? (
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          aria-label="Task status"
+                          className="input py-1 px-2 text-xs w-auto"
+                          value={task.status}
+                          onChange={(e) => handleTaskStatusChange(task._id, e.target.value)}
+                        >
+                          <option value="todo">To Do</option>
+                          <option value="in-progress">In Progress</option>
+                          <option value="review">Review</option>
+                          <option value="done">Done</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTask(task._id)}
+                          className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded"
+                          title="Delete task"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="badge badge-primary capitalize">{task.status}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Milestones */}
+        <div className="card p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-secondary-900 dark:text-white flex items-center gap-2">
+              <Milestone className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+              Milestones ({project.milestones?.length || 0})
+            </h2>
+            {isMember && (
+              <button
+                type="button"
+                onClick={() => setShowMilestoneForm((p) => !p)}
+                className="btn btn-secondary text-xs py-1.5 px-3 gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Milestone
+              </button>
+            )}
+          </div>
+
+          {showMilestoneForm && isMember && (
+            <form onSubmit={handleAddMilestone} className="p-4 rounded-xl surface-muted space-y-3">
+              <input
+                type="text"
+                required
+                minLength={2}
+                placeholder="Milestone title *"
+                className="input text-sm"
+                value={milestoneForm.title}
+                onChange={(e) => setMilestoneForm({ ...milestoneForm, title: e.target.value })}
+              />
+              <textarea
+                rows={2}
+                placeholder="Deliverables / summary"
+                className="input text-sm"
+                value={milestoneForm.description}
+                onChange={(e) => setMilestoneForm({ ...milestoneForm, description: e.target.value })}
+              />
+              <input
+                type="date"
+                className="input text-sm"
+                value={milestoneForm.dueDate}
+                onChange={(e) => setMilestoneForm({ ...milestoneForm, dueDate: e.target.value })}
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowMilestoneForm(false)} className="btn btn-secondary text-xs py-1.5">
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary text-xs py-1.5">
+                  Save Milestone
+                </button>
+              </div>
+            </form>
+          )}
+
+          {(project.milestones || []).length === 0 ? (
+            <p className="text-sm text-secondary-400 dark:text-secondary-500">No milestones added yet.</p>
+          ) : (
+            <div className="space-y-3 max-h-80 overflow-y-auto">
+              {project.milestones.map((ms) => (
+                <div key={ms._id} className="p-3 rounded-xl surface-muted space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold text-secondary-900 dark:text-white">{ms.title}</p>
+                      {ms.description && (
+                        <p className="text-xs text-secondary-500 dark:text-secondary-400 mt-0.5">{ms.description}</p>
+                      )}
+                      {ms.dueDate && (
+                        <p className="text-[11px] text-secondary-400 dark:text-secondary-500 mt-1">
+                          Target: {new Date(ms.dueDate).toLocaleDateString()}
+                        </p>
+                      )}
+                    </div>
+                    {isMember ? (
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          aria-label="Milestone status"
+                          className="input py-1 px-2 text-xs w-auto"
+                          value={ms.status}
+                          onChange={(e) => handleMilestoneStatusChange(ms._id, e.target.value)}
+                        >
+                          <option value="planned">Planned</option>
+                          <option value="in-progress">In Progress</option>
+                          <option value="completed">Completed</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMilestone(ms._id)}
+                          className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded"
+                          title="Delete milestone"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className={`badge ${ms.status === 'completed' ? 'badge-success' : 'badge-warning'} capitalize`}>
+                        {ms.status}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Team Members & Pending Requests */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="card p-6 space-y-4">
-          <h2 className="text-xl font-semibold text-secondary-900 flex items-center gap-2">
-            <Users className="w-5 h-5 text-primary-600" />
+          <h2 className="text-xl font-semibold text-secondary-900 dark:text-white flex items-center gap-2">
+            <Users className="w-5 h-5 text-primary-600 dark:text-primary-400" />
             Team Members ({project.members?.length || 0})
           </h2>
           <div className="space-y-3">
             {project.members?.map((member) => {
               const memberRole = member._id === project.owner?._id ? 'Owner' : roleMap.get(member._id) || 'Contributor';
               return (
-                <div key={member._id} className="flex items-center justify-between p-3 rounded-xl bg-secondary-50">
+                <div key={member._id} className="flex items-center justify-between p-3 rounded-xl surface-muted">
                   <Link to={`/profile/${member._id}`} className="flex items-center gap-3">
-                    <div className="w-9 h-9 bg-gradient-to-br from-primary-500 to-accent-500 rounded-lg flex items-center justify-center text-white font-semibold">
-                      {member.username?.charAt(0).toUpperCase()}
-                    </div>
+                    <Avatar src={member.profile?.avatar} name={member.username} size="sm" />
                     <div>
-                      <p className="font-medium text-secondary-900">@{member.username}</p>
-                      <p className="text-xs text-primary-600">{memberRole}</p>
+                      <p className="font-medium text-secondary-900 dark:text-white">@{member.username}</p>
+                      <p className="text-xs text-primary-600 dark:text-primary-400">{memberRole}</p>
                     </div>
                   </Link>
                   {isOwner && member._id !== project.owner?._id && (
@@ -376,7 +791,7 @@ const ProjectDetail = () => {
                       </select>
                       <button
                         onClick={() => handleRemoveMember(member._id)}
-                        className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg"
+                        className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg"
                         title="Remove member"
                       >
                         <X className="w-4 h-4" />
@@ -393,34 +808,41 @@ const ProjectDetail = () => {
         <div className="card p-6 space-y-4">
           {isOwner && (
             <>
-              <h2 className="text-xl font-semibold text-secondary-900">
-                Pending Join Requests ({project.pendingRequests?.length || 0})
+              <h2 className="text-xl font-semibold text-secondary-900 dark:text-white">
+                Pending Requests & Invites ({project.pendingRequests?.length || 0})
               </h2>
               {(project.pendingRequests || []).length === 0 ? (
-                <p className="text-sm text-secondary-400">No pending requests</p>
+                <p className="text-sm text-secondary-400 dark:text-secondary-500">No pending requests</p>
               ) : (
                 <div className="space-y-3">
                   {project.pendingRequests.map((req) => (
-                    <div key={req._id} className="p-3 rounded-xl bg-secondary-50 flex items-center justify-between">
+                    <div key={req._id} className="p-3 rounded-xl surface-muted flex items-center justify-between">
                       <div>
-                        <p className="font-medium text-secondary-900">@{req.requester?.username}</p>
-                        <p className="text-xs text-secondary-500">Role: {req.role}</p>
-                        {req.message && <p className="text-xs text-secondary-600 mt-1">"{req.message}"</p>}
+                        <p className="font-medium text-secondary-900 dark:text-white">
+                          @{req.requester?.username}{' '}
+                          <span className="badge badge-primary text-[10px] ml-1">
+                            {req.type === 'invitation' ? 'Invited' : 'Join Request'}
+                          </span>
+                        </p>
+                        <p className="text-xs text-secondary-500 dark:text-secondary-400">Role: {req.role}</p>
+                        {req.message && <p className="text-xs text-secondary-600 dark:text-secondary-300 mt-1">&ldquo;{req.message}&rdquo;</p>}
                       </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => handleCollaborationAction(req._id, 'accept')}
-                          className="p-2 bg-emerald-100 text-emerald-700 rounded-lg hover:bg-emerald-200"
-                        >
-                          <Check className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleCollaborationAction(req._id, 'reject')}
-                          className="p-2 bg-red-100 text-red-700 rounded-lg hover:bg-red-200"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
+                      {req.type !== 'invitation' && (
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => handleCollaborationAction(req._id, 'accept')}
+                            className="p-2 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 rounded-lg hover:bg-emerald-200"
+                          >
+                            <Check className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleCollaborationAction(req._id, 'reject')}
+                            className="p-2 bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300 rounded-lg hover:bg-red-200"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -428,19 +850,19 @@ const ProjectDetail = () => {
             </>
           )}
 
-          <h2 className="text-xl font-semibold text-secondary-900 flex items-center gap-2 pt-2">
-            <Clock className="w-5 h-5 text-accent-600" />
+          <h2 className="text-xl font-semibold text-secondary-900 dark:text-white flex items-center gap-2 pt-2">
+            <Clock className="w-5 h-5 text-accent-600 dark:text-accent-400" />
             Project Activity
           </h2>
           {(project.activity || []).length === 0 ? (
-            <p className="text-sm text-secondary-400">No activity recorded yet</p>
+            <p className="text-sm text-secondary-400 dark:text-secondary-500">No activity recorded yet</p>
           ) : (
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {[...project.activity].reverse().map((act, idx) => (
-                <div key={idx} className="text-sm p-2.5 rounded-lg bg-secondary-50">
-                  <span className="font-medium text-secondary-900">@{act.user?.username || 'Member'}</span>{' '}
-                  <span className="text-secondary-600">{act.action}</span>
-                  <span className="block text-xs text-secondary-400 mt-0.5">
+                <div key={idx} className="text-sm p-2.5 rounded-lg surface-muted">
+                  <span className="font-medium text-secondary-900 dark:text-white">@{act.user?.username || 'Member'}</span>{' '}
+                  <span className="text-secondary-600 dark:text-secondary-300">{act.action}</span>
+                  <span className="block text-xs text-secondary-400 dark:text-secondary-500 mt-0.5">
                     {new Date(act.createdAt).toLocaleString()}
                   </span>
                 </div>
@@ -451,48 +873,116 @@ const ProjectDetail = () => {
       </div>
 
       {/* Request to Join Modal */}
-      {showJoinModal && (
-        <div className="fixed inset-0 bg-secondary-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-glow space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xl font-bold text-secondary-900">Request to Join Project</h3>
-              <button onClick={() => setShowJoinModal(false)} className="p-2 hover:bg-secondary-100 rounded-xl">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleRequestJoin} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-secondary-700 mb-1">Desired Role</label>
-                <select className="input" value={joinRole} onChange={(e) => setJoinRole(e.target.value)}>
-                  <option value="Contributor">Contributor</option>
-                  <option value="Frontend">Frontend Developer</option>
-                  <option value="Backend">Backend Developer</option>
-                  <option value="Full Stack">Full Stack Developer</option>
-                  <option value="Designer">UI/UX Designer</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-secondary-700 mb-1">Message</label>
-                <textarea
-                  rows={3}
-                  className="input"
-                  placeholder="Share how you can contribute to this project..."
-                  value={joinMessage}
-                  onChange={(e) => setJoinMessage(e.target.value)}
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setShowJoinModal(false)} className="btn btn-secondary">
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Send Request
-                </button>
-              </div>
-            </form>
+      <Modal
+        open={showJoinModal}
+        onClose={() => setShowJoinModal(false)}
+        title="Request to Join Project"
+        icon={UserPlus}
+      >
+        <form onSubmit={handleRequestJoin} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-1">Desired Role</label>
+            <select className="input" value={joinRole} onChange={(e) => setJoinRole(e.target.value)}>
+              <option value="Contributor">Contributor</option>
+              <option value="Frontend">Frontend Developer</option>
+              <option value="Backend">Backend Developer</option>
+              <option value="Full Stack">Full Stack Developer</option>
+              <option value="Designer">UI/UX Designer</option>
+            </select>
           </div>
-        </div>
-      )}
+          <div>
+            <label className="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-1">Message</label>
+            <textarea
+              rows={3}
+              className="input"
+              placeholder="Share how you can contribute to this project..."
+              value={joinMessage}
+              onChange={(e) => setJoinMessage(e.target.value)}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowJoinModal(false)} className="btn btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Send Request
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Invite Collaborator Modal */}
+      <Modal
+        open={showInviteModal}
+        onClose={() => setShowInviteModal(false)}
+        title="Invite Collaborator"
+        icon={Send}
+      >
+        <form onSubmit={handleSendInvite} className="space-y-4">
+          <input
+            type="text"
+            placeholder="Search developer by name or @username..."
+            className="input"
+            value={inviteSearch}
+            onChange={(e) => handleSearchInviteUsers(e.target.value)}
+          />
+
+          <div className="max-h-44 overflow-y-auto space-y-1.5 border border-secondary-200 dark:border-secondary-800 rounded-xl p-2">
+            {inviteCandidates.length === 0 ? (
+              <p className="text-xs text-secondary-400 text-center py-4">No eligible developers found</p>
+            ) : (
+              inviteCandidates.map((u) => (
+                <button
+                  key={u._id}
+                  type="button"
+                  onClick={() => setInviteUserId(u._id)}
+                  className={`w-full text-left p-2 rounded-lg flex items-center justify-between text-sm ${
+                    inviteUserId === u._id
+                      ? 'bg-primary-50 dark:bg-primary-950/40 border border-primary-300 dark:border-primary-700'
+                      : 'hover:bg-secondary-50 dark:hover:bg-secondary-800'
+                  }`}
+                >
+                  <span className="font-medium text-secondary-900 dark:text-white">
+                    {u.profile?.fullName || u.username} <span className="text-xs text-secondary-500">@{u.username}</span>
+                  </span>
+                  {inviteUserId === u._id && <span className="badge badge-primary">Selected</span>}
+                </button>
+              ))
+            )}
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-1">Role</label>
+            <select className="input" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
+              <option value="Contributor">Contributor</option>
+              <option value="Frontend">Frontend</option>
+              <option value="Backend">Backend</option>
+              <option value="Designer">Designer</option>
+              <option value="Maintainer">Maintainer</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-1">Message (optional)</label>
+            <textarea
+              rows={2}
+              className="input"
+              placeholder="Tell them why they'd be a great fit..."
+              value={inviteMessage}
+              onChange={(e) => setInviteMessage(e.target.value)}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowInviteModal(false)} className="btn btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Send Invitation
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

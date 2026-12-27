@@ -27,6 +27,10 @@ export const getAdminStats = asyncHandler(async (req, res) => {
     newSignups,
     posts7d,
     projects7d,
+    projectsByCategory,
+    reportsByStatus,
+    recentSignupDates,
+    recentPostDates,
   ] = await Promise.all([
     User.countDocuments({ role: 'user' }),
     User.countDocuments({ role: 'user', isSuspended: true }),
@@ -37,6 +41,25 @@ export const getAdminStats = asyncHandler(async (req, res) => {
     User.countDocuments({ role: 'user', createdAt: { $gte: sevenDaysAgo } }),
     Post.countDocuments({ createdAt: { $gte: sevenDaysAgo } }),
     Project.countDocuments({ createdAt: { $gte: sevenDaysAgo } }),
+    Project.aggregate([
+      { $group: { _id: '$category', count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+      { $project: { _id: 0, category: '$_id', count: 1 } },
+    ]),
+    Report.aggregate([
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+      { $project: { _id: 0, status: '$_id', count: 1 } },
+    ]),
+    User.aggregate([
+      { $match: { role: 'user', createdAt: { $gte: sevenDaysAgo } } },
+      { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, count: { $sum: 1 } } },
+      { $sort: { _id: 1 } },
+    ]),
+    Post.aggregate([
+      { $match: { createdAt: { $gte: sevenDaysAgo } } },
+      { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, count: { $sum: 1 } } },
+      { $sort: { _id: 1 } },
+    ]),
   ]);
 
   const stats = {
@@ -48,6 +71,12 @@ export const getAdminStats = asyncHandler(async (req, res) => {
     activeUsers,
     newSignups,
     contentCreated: posts7d + projects7d,
+    analytics: {
+      projectsByCategory,
+      reportsByStatus,
+      dailySignups: recentSignupDates.map((d) => ({ date: d._id, count: d.count })),
+      dailyPosts: recentPostDates.map((d) => ({ date: d._id, count: d.count })),
+    },
   };
 
   res.status(200).json(new ApiResponse(200, stats, 'Admin stats fetched successfully'));
