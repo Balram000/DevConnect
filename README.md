@@ -4,16 +4,16 @@ A full-stack social networking and collaboration platform built for developers t
 
 ## Features
 
-- **Authentication & Security**: JWT authentication, password hashing with `bcrypt`, forgot/reset password, email verification, password change, rate limiting (`express-rate-limit`), Helmet HTTP security headers, NoSQL/regex input sanitization, and role-based access control (`user`, `admin`).
-- **Developer Profiles**: Full name, bio, location, avatar upload, skills, work experience, education, GitHub/LinkedIn/Portfolio links, profile views, connection count, and public profile viewing (`/profile/:userId`).
-- **Dynamic Dashboard**: Database-driven statistics (connections, projects, posts, profile views), recent activity feed, pending connection requests, recent messages, notifications preview, and quick actions.
-- **Developer Discovery & Networking**: Search by name or username, filter by skills, location, and experience, send/cancel/accept/reject connection requests, and manage existing connections.
-- **Social Feed**: Create, edit, and delete posts with image attachments, like/unlike, nested comments and replies, search, and pagination.
-- **Project Collaboration**: Create, edit, and delete projects, filter by category/status/skills, request to join projects, approve/reject collaboration requests, manage member roles, and track project activity.
-- **Real-Time Messaging**: Authenticated Socket.IO 1-to-1 and group chats, message persistence in MongoDB, online/offline presence, typing indicators, read receipts, and file attachments.
-- **Notifications**: Real-time Socket.IO notification alerts plus notification history, unread badge counts, mark-as-read, and mark-all-read.
-- **File Uploads**: Cloudinary integration with automatic local `/uploads` fallback when Cloudinary credentials are not configured, plus file type/size validation (5MB limit).
-- **Admin Panel**: Platform metrics, user management (suspend/activate/delete), report queue resolution/dismissal, and post/project moderation.
+- **Authentication & Security**: JWT authentication, password hashing with `bcrypt`, SHA-256 hashed verification/reset tokens at rest, password change, rate limiting (`express-rate-limit`), Helmet HTTP security headers, NoSQL/regex input sanitization, upload ownership checks, and role-based access control (`user`, `admin`).
+- **Developer Profiles**: Full name, bio, location, avatar & cover image uploads, profile completion meter, skills, work experience, education, GitHub/LinkedIn/Portfolio links, GitHub repositories showcase, user blocking/unblocking, projects showcase, developer activity timeline, and public profile viewing (`/profile/:userId`).
+- **Dynamic Dashboard**: Database-driven statistics (connections, projects, posts, profile views, unread messages), profile completion indicator, skill-matched suggested developers, trending projects, recent activity feed, pending connection requests, and quick actions.
+- **Developer Discovery & Networking**: Debounced search by name, username, or technology, filter by skills and experience level, skill match scores, profile preview modal, send/cancel/accept/reject connection requests, and manage existing connections.
+- **Social Feed**: Create, edit, and delete posts with image attachments and syntax-styled code snippets, automatic `#hashtag` extraction & trending tags, bookmarks, like/unlike, nested comments and replies, search, sorting, and pagination.
+- **Project Collaboration**: Create, edit, and delete projects, bookmark saved projects, filter by category/status/skills, request to join or invite collaborators directly, approve/reject collaboration requests and invitations, manage member roles, and track project tasks & milestones.
+- **Real-Time Messaging**: Authenticated Socket.IO 1-to-1 and group chats, message pagination, online/offline presence, typing indicators, read receipts, and secure file/image sharing.
+- **Notifications & Global Search**: Real-time Socket.IO notification alerts with deep-link navigation, unread badge counts, mark-as-read, mark-all-read, and global `Ctrl+K` search across developers, projects, and posts.
+- **File Uploads**: Cloudinary integration with automatic local `/uploads` fallback when Cloudinary credentials are not configured, ownership-tracked deletions, plus file type/size validation (5MB limit).
+- **Admin Panel**: Platform metrics & analytics charts (projects by category, reports breakdown, daily signups/posts), user management (suspend/activate/delete), report queue resolution/dismissal, and post/project moderation.
 
 ## Tech Stack
 
