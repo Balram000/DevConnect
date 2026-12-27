@@ -41,8 +41,8 @@ describe('CodeMandli Advanced & Security Features (Phases 3-9)', () => {
       });
 
     expect(updateRes.statusCode).toBe(200);
-    expect(updateRes.body.data.profile.coverImage).toBe('https://example.com/cover.png');
-    expect(updateRes.body.data.profileCompletion).toBeGreaterThan(40);
+    expect(updateRes.body.data.coverImage).toBe('https://example.com/cover.png');
+    expect(updateRes.body.data.profileCompletion.percentage).toBeGreaterThan(40);
 
     const activityRes = await request(app)
       .get(`/api/v1/profiles/${user._id}/activity`)
@@ -62,9 +62,10 @@ describe('CodeMandli Advanced & Security Features (Phases 3-9)', () => {
     await Project.create({
       title: 'Realtime IDE',
       description: 'Collaborative browser IDE',
+      category: 'Web Development',
       owner: bob.user._id,
       members: [bob.user._id],
-      skillsRequired: ['React'],
+      requiredSkills: ['React'],
     });
 
     const res = await request(app)
@@ -102,13 +103,13 @@ describe('CodeMandli Advanced & Security Features (Phases 3-9)', () => {
       .post(`/api/v1/posts/${postId}/bookmark`)
       .set('Authorization', `Bearer ${token}`);
     expect(bookmarkRes.statusCode).toBe(200);
-    expect(bookmarkRes.body.data.bookmarked).toBe(true);
+    expect(bookmarkRes.body.data.bookmarks.length).toBe(1);
 
     const bookmarkedList = await request(app)
       .get('/api/v1/posts?bookmarked=true')
       .set('Authorization', `Bearer ${token}`);
     expect(bookmarkedList.statusCode).toBe(200);
-    expect(bookmarkedList.body.data.posts.some((p) => p._id === postId)).toBe(true);
+    expect(bookmarkedList.body.data.data.some((p) => p._id === postId)).toBe(true);
 
     const trendingRes = await request(app)
       .get('/api/v1/posts/trending-hashtags')
@@ -127,7 +128,8 @@ describe('CodeMandli Advanced & Security Features (Phases 3-9)', () => {
       .send({
         title: 'AI Pair Programmer',
         description: 'Collaborative code review platform',
-        skillsRequired: ['Node.js', 'React'],
+        category: 'Web Development',
+        requiredSkills: ['Node.js', 'React'],
       });
     expect(projRes.statusCode).toBe(201);
     const projectId = projRes.body.data._id;
@@ -135,16 +137,16 @@ describe('CodeMandli Advanced & Security Features (Phases 3-9)', () => {
     const taskRes = await request(app)
       .post(`/api/v1/projects/${projectId}/tasks`)
       .set('Authorization', `Bearer ${owner.token}`)
-      .send({ title: 'Setup WebSockets', priority: 'high', status: 'in_progress' });
+      .send({ title: 'Setup WebSockets', priority: 'high', status: 'in-progress' });
     expect(taskRes.statusCode).toBe(201);
-    expect(taskRes.body.data.tasks.length).toBe(1);
+    expect(taskRes.body.data.length).toBe(1);
 
     const milestoneRes = await request(app)
       .post(`/api/v1/projects/${projectId}/milestones`)
       .set('Authorization', `Bearer ${owner.token}`)
       .send({ title: 'Beta Launch' });
     expect(milestoneRes.statusCode).toBe(201);
-    expect(milestoneRes.body.data.milestones.length).toBe(1);
+    expect(milestoneRes.body.data.length).toBe(1);
 
     const bmRes = await request(app)
       .post(`/api/v1/projects/${projectId}/bookmark`)
