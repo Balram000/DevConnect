@@ -1,18 +1,24 @@
-
-import  app from './app.js'
-import dotenv from "dotenv";
-import conectionDB from './DB/index.js';
-
+import dotenv from 'dotenv';
 dotenv.config();
 
-const PORT = process.env.PORT || 5000
- 
-const serverstart = async () => {
-    await conectionDB()
+import { createServer } from 'http';
+import app from './app.js';
+import connectDB from './config/database.js';
+import { connectRedis } from './config/redis.js';
+import { initializeSocket } from './sockets/index.js';
 
-app.listen(PORT,()=>{
-    console.log(`devconect server is running ${PORT} `)
-})
-}
+const PORT = process.env.PORT || 5000;
 
-serverstart()
+const startServer = async () => {
+  await connectDB();
+  await connectRedis();
+
+  const server = createServer(app);
+  initializeSocket(server);
+
+  server.listen(PORT, () => {
+    console.log(`CodeMandli server running on port ${PORT}`);
+  });
+};
+
+startServer();

@@ -1,15 +1,17 @@
-import express from "express";
-
-import { createProfile } from "../Controller/profilecontroller.js";
-import { authMiddleware } from "../Middleware/authMiddleware.js";
-import { validate } from "../Middleware/validate.middleware.js";
-
+import express from 'express';
+import { protect } from '../middleware/auth.js';
+import { validateObjectId } from '../middleware/validateObjectId.js';
+import { validateProfileUpdate } from '../validators/profileValidator.js';
 import {
-  createProfileSchema,
-} from "../validators/profile.validator.js";
+  getMyProfile,
+  updateMyProfile,
+  getProfileByUserId,
+} from '../controllers/profileController.js';
 
 const router = express.Router();
 
-router.post("/", authMiddleware, validate(createProfileSchema), createProfile);
+router.get('/me', protect, getMyProfile);
+router.put('/me', protect, validateProfileUpdate, updateMyProfile);
+router.get('/:userId', protect, validateObjectId('userId'), getProfileByUserId);
 
 export default router;

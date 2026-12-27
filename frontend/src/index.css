@@ -1,0 +1,97 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-secondary-50 text-secondary-900 antialiased dark:bg-secondary-950 dark:text-secondary-100;
+  }
+
+  * {
+    @apply border-secondary-200 dark:border-secondary-800;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply px-5 py-2.5 rounded-xl font-medium transition-all duration-200 ease-in-out;
+    @apply focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500;
+    @apply disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-primary {
+    @apply bg-gradient-to-r from-primary-600 to-primary-700 text-white;
+    @apply hover:from-primary-700 hover:to-primary-800 hover:shadow-glow;
+    @apply active:scale-[0.98];
+  }
+
+  .btn-secondary {
+    @apply bg-white text-secondary-700 border border-secondary-200 dark:bg-secondary-800 dark:text-secondary-100 dark:border-secondary-700;
+    @apply hover:bg-secondary-50 hover:border-secondary-300 dark:hover:bg-secondary-700;
+    @apply active:scale-[0.98];
+  }
+
+  .btn-accent {
+    @apply bg-gradient-to-r from-accent-500 to-accent-600 text-white;
+    @apply hover:from-accent-600 hover:to-accent-700 hover:shadow-glow;
+    @apply active:scale-[0.98];
+  }
+
+  .btn-ghost {
+    @apply text-secondary-600 hover:bg-secondary-100 dark:text-secondary-300 dark:hover:bg-secondary-800;
+    @apply active:scale-[0.98];
+  }
+
+  .input {
+    @apply w-full px-4 py-3 rounded-xl border border-secondary-200 dark:border-secondary-700;
+    @apply bg-white text-secondary-900 placeholder-secondary-400 dark:bg-secondary-800 dark:text-secondary-100;
+    @apply focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent;
+    @apply transition-all duration-200;
+    @apply disabled:bg-secondary-50 dark:disabled:bg-secondary-900 disabled:cursor-not-allowed;
+  }
+
+  .input:focus {
+    @apply shadow-soft;
+  }
+
+  .card {
+    @apply bg-white dark:bg-secondary-900 rounded-2xl shadow-soft border border-secondary-100 dark:border-secondary-800;
+    @apply transition-all duration-300;
+  }
+
+  .card:hover {
+    @apply shadow-medium;
+  }
+
+  .badge {
+    @apply inline-flex items-center px-3 py-1 rounded-full text-xs font-medium;
+  }
+
+  .badge-primary {
+    @apply bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300;
+  }
+
+  .badge-accent {
+    @apply bg-accent-100 text-accent-700 dark:bg-accent-900/40 dark:text-accent-300;
+  }
+
+  .badge-success {
+    @apply bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300;
+  }
+
+  .badge-warning {
+    @apply bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300;
+  }
+
+  .badge-danger {
+    @apply bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300;
+  }
+
+  .skeleton {
+    @apply bg-secondary-200 dark:bg-secondary-800 animate-pulse rounded;
+  }
+
+  .divider {
+    @apply border-t border-secondary-200 dark:border-secondary-800;
+  }
+}
