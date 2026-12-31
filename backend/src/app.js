@@ -22,6 +22,8 @@ import dashboardRoutes from './routes/dashboardRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
 import githubRoutes from './routes/githubRoutes.js';
 import searchRoutes from './routes/searchRoutes.js';
+import storyRoutes from './routes/storyRoutes.js';
+import videoRoutes from './routes/videoRoutes.js';
 
 const app = express();
 
@@ -94,6 +96,8 @@ app.use('/api/v1/dashboard', dashboardRoutes);
 app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/github', githubRoutes);
 app.use('/api/v1/search', searchRoutes);
+app.use('/api/v1/stories', storyRoutes);
+app.use('/api/v1/videos', videoRoutes);
 
 // 404 handler
 app.use(notFound);

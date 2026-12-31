@@ -22,6 +22,19 @@ const uploadSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    resourceType: {
+      type: String,
+      enum: ['image', 'video', 'raw'],
+      default: 'image',
+    },
+    bytes: {
+      type: Number,
+      default: 0,
+    },
+    duration: {
+      type: Number,
+      default: 0,
+    },
     storage: {
       type: String,
       enum: ['cloudinary', 'local'],

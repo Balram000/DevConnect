@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import api, { uploadSingleFile, getErrorMessage } from '../utils/api';
+import api, { SOCKET_URL, uploadSingleFile, uploadVideoFile, getErrorMessage } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { Avatar, CodeBlock, EmptyState, ListSkeleton } from '../components/ui';
+import StoryBar from '../components/stories/StoryBar';
 import {
   Heart,
   MessageCircle,
@@ -10,6 +11,7 @@ import {
   Sparkles,
   Send,
   Image as ImageIcon,
+  Film,
   Edit,
   Trash2,
   X,
@@ -46,6 +48,7 @@ const Feed = () => {
   const [loading, setLoading] = useState(true);
   const [newPost, setNewPost] = useState('');
   const [postImages, setPostImages] = useState([]);
+  const [postVideo, setPostVideo] = useState(null);
   const [showCodeComposer, setShowCodeComposer] = useState(false);
   const [codeSnippet, setCodeSnippet] = useState({ language: 'javascript', filename: '', code: '' });
   const [uploading, setUploading] = useState(false);
@@ -68,6 +71,9 @@ const Feed = () => {
   const [replyInputs, setReplyInputs] = useState({});
 
   const fileInputRef = useRef(null);
+  const videoInputRef = useRef(null);
+
+  const resolveMediaUrl = (url = '') => (!url ? '' : /^https?:\/\//i.test(url) ? url : `${SOCKET_URL}${url}`);
 
   const fetchTrendingTags = useCallback(async () => {
     try {
@@ -133,6 +139,33 @@ const Feed = () => {
     }
   };
 
+  const handleVideoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      toast.error('Video must be under 50MB');
+      return;
+    }
+    setUploading(true);
+    setUploadProgress(0);
+    try {
+      const uploaded = await uploadVideoFile(file, setUploadProgress);
+      setPostVideo({
+        url: uploaded.url,
+        publicId: uploaded.publicId || '',
+        thumbnailUrl: uploaded.thumbnailUrl || '',
+        duration: uploaded.duration || 0,
+      });
+      toast.success('Video attached');
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Video upload failed'));
+    } finally {
+      setUploading(false);
+      setUploadProgress(0);
+      if (videoInputRef.current) videoInputRef.current.value = '';
+    }
+  };
+
   const handleCreatePost = async () => {
     if (!newPost.trim()) return;
 
@@ -141,6 +174,9 @@ const Feed = () => {
         content: newPost.trim(),
         images: postImages,
       };
+      if (postVideo?.url) {
+        payload.video = postVideo;
+      }
       if (showCodeComposer && codeSnippet.code.trim()) {
         payload.codeSnippet = codeSnippet;
       }
@@ -148,6 +184,7 @@ const Feed = () => {
       await api.post('/posts', payload);
       setNewPost('');
       setPostImages([]);
+      setPostVideo(null);
       setCodeSnippet({ language: 'javascript', filename: '', code: '' });
       setShowCodeComposer(false);
       toast.success('Post published!');
@@ -264,10 +301,19 @@ const Feed = () => {
     }
   };
 
-  const handleShare = (post) => {
-    const shareText = `${post.author?.username}: "${post.content.slice(0, 120)}" - CodeMandli`;
+  const handleShare = async (post) => {
+    const shareText = `${post.author?.username}: "${post.content.slice(0, 120)}" — DevConnect`;
     navigator.clipboard?.writeText(shareText);
-    toast.success('Post link/snippet copied to clipboard!');
+    toast.success('Post snippet copied to clipboard!');
+    try {
+      const res = await api.post(`/posts/${post._id}/share`);
+      const nextCount = res.data?.data?.sharesCount;
+      setPosts((prev) =>
+        prev.map((p) => (p._id === post._id ? { ...p, sharesCount: nextCount ?? (p.sharesCount || 0) + 1 } : p))
+      );
+    } catch {
+      // ignore counter sync failure
+    }
   };
 
   const handleReportPost = async (postId) => {
@@ -282,7 +328,7 @@ const Feed = () => {
   };
 
   const renderContentWithHashtags = (text) => {
-    const parts = String(text).split(/(#[a-zA-Z0-9_-]{2,32})/g);
+    const parts = String(text).split(/(#[a-zA-Z0-9_-]{2,32}|@[a-zA-Z0-9_]{3,20})/g);
     return parts.map((part, idx) => {
       if (/^#[a-zA-Z0-9_-]{2,32}$/.test(part)) {
         const tag = part.slice(1).toLowerCase();
@@ -300,12 +346,22 @@ const Feed = () => {
           </button>
         );
       }
+      if (/^@[a-zA-Z0-9_]{3,20}$/.test(part)) {
+        return (
+          <span key={idx} className="text-violet-600 dark:text-violet-400 font-medium">
+            {part}
+          </span>
+        );
+      }
       return <span key={idx}>{part}</span>;
     });
   };
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 animate-slide-up">
+      {/* Developer Stories Carousel */}
+      <StoryBar />
+
       {/* Header & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -375,6 +431,7 @@ const Feed = () => {
           className="input w-auto py-1.5 text-sm"
         >
           <option value="latest">Latest</option>
+          <option value="recommended">Recommended</option>
           <option value="popular">Most Liked</option>
         </select>
       </div>
@@ -483,6 +540,20 @@ const Feed = () => {
               </div>
             )}
 
+            {postVideo?.url && (
+              <div className="relative rounded-xl overflow-hidden border border-secondary-200 dark:border-white/10 bg-black max-w-md">
+                <video src={resolveMediaUrl(postVideo.url)} controls className="w-full max-h-64 object-contain" />
+                <button
+                  type="button"
+                  onClick={() => setPostVideo(null)}
+                  className="absolute top-2 right-2 p-1 bg-black/70 text-white rounded-full"
+                  aria-label="Remove video"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             <div className="flex items-center justify-between pt-1">
               <div className="flex items-center gap-4">
                 <input
@@ -490,6 +561,13 @@ const Feed = () => {
                   type="file"
                   accept="image/*"
                   onChange={handleImageUpload}
+                  className="hidden"
+                />
+                <input
+                  ref={videoInputRef}
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime"
+                  onChange={handleVideoUpload}
                   className="hidden"
                 />
                 <button
@@ -500,6 +578,15 @@ const Feed = () => {
                 >
                   <ImageIcon className="w-4 h-4" />
                   <span className="text-sm">{uploading ? `Uploading ${uploadProgress}%...` : 'Image'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => videoInputRef.current?.click()}
+                  disabled={uploading}
+                  className="flex items-center gap-1.5 text-secondary-500 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+                >
+                  <Film className="w-4 h-4" />
+                  <span className="text-sm">Video</span>
                 </button>
                 <button
                   type="button"
@@ -632,6 +719,19 @@ const Feed = () => {
                       />
                     )}
 
+                    {post.video?.url && (
+                      <div className="mt-4 rounded-xl overflow-hidden border border-secondary-200 dark:border-white/10 bg-black">
+                        <video
+                          src={resolveMediaUrl(post.video.url)}
+                          poster={post.video.thumbnailUrl ? resolveMediaUrl(post.video.thumbnailUrl) : undefined}
+                          controls
+                          preload="metadata"
+                          playsInline
+                          className="w-full max-h-[420px] object-contain"
+                        />
+                      </div>
+                    )}
+
                     {post.images?.length > 0 && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
                         {post.images.map((img, idx) => (
@@ -672,7 +772,9 @@ const Feed = () => {
                           className="flex items-center gap-2 text-secondary-500 dark:text-secondary-400 hover:text-accent-600 dark:hover:text-accent-400 transition-colors group"
                         >
                           <Share2 className="w-5 h-5 group-hover:scale-110 transition-transform" />
-                          <span className="text-sm font-medium">Share</span>
+                          <span className="text-sm font-medium">
+                            Share{post.sharesCount > 0 ? ` (${post.sharesCount})` : ''}
+                          </span>
                         </button>
                       </div>
 

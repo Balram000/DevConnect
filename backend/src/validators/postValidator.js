@@ -16,6 +16,20 @@ export const validatePost = [
     .isArray({ max: 6 }).withMessage('Up to 6 images are allowed')
     .custom((arr) => arr.every(isSafeMediaUrl)).withMessage('Invalid image URL'),
 
+  body('video.url')
+    .optional({ values: 'falsy' })
+    .isString()
+    .custom(isSafeMediaUrl).withMessage('Invalid video URL'),
+
+  body('video.thumbnailUrl')
+    .optional({ values: 'falsy' })
+    .isString()
+    .custom(isSafeMediaUrl).withMessage('Invalid video thumbnail URL'),
+
+  body('video.duration')
+    .optional({ values: 'falsy' })
+    .isFloat({ min: 0, max: 600 }).withMessage('Invalid video duration'),
+
   body('codeSnippet.code')
     .optional({ values: 'falsy' })
     .isString()

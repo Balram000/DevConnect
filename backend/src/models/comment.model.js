@@ -5,7 +5,12 @@ const commentSchema = new mongoose.Schema(
     post: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Post",
-      required: true,
+      default: null,
+    },
+    video: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Video",
+      default: null,
     },
     author: {
       type: mongoose.Schema.Types.ObjectId,
@@ -37,6 +42,7 @@ const commentSchema = new mongoose.Schema(
 
 // Indexes
 commentSchema.index({ post: 1 });
+commentSchema.index({ video: 1 });
 commentSchema.index({ author: 1 });
 commentSchema.index({ parentComment: 1 });
 

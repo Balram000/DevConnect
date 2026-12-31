@@ -368,7 +368,7 @@ const Discover = () => {
                       )}
 
                       <p className="text-sm text-secondary-600 dark:text-secondary-300 line-clamp-2 mb-4">
-                        {dev.bio || 'Developer on CodeMandli'}
+                        {dev.bio || 'Developer on DevConnect'}
                       </p>
 
                       <div className="flex flex-wrap gap-1.5 mb-5">

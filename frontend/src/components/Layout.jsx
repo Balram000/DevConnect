@@ -20,6 +20,9 @@ import {
   Sun,
   Moon,
   Search,
+  Settings as SettingsIcon,
+  Code2,
+  Film,
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 
@@ -32,7 +35,8 @@ const Layout = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
-  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('theme') === 'dark');
+  // Dark-first default (only switches to light if user explicitly chose 'light')
+  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('theme') !== 'light');
   const [searchOpen, setSearchOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
   const [searchResults, setSearchResults] = useState({ developers: [], projects: [], posts: [] });
@@ -52,6 +56,14 @@ const Layout = () => {
   }, []);
 
   useEffect(() => {
+    const handleThemeEvent = (e) => {
+      setDarkMode(e.detail === 'dark');
+    };
+    window.addEventListener('devconnect:theme', handleThemeEvent);
+    return () => window.removeEventListener('devconnect:theme', handleThemeEvent);
+  }, []);
+
+  useEffect(() => {
     if (!searchOpen) return;
     if (!debouncedGlobalQuery.trim()) {
       setSearchResults({ developers: [], projects: [], posts: [] });
@@ -66,7 +78,7 @@ const Layout = () => {
           setSearchResults(res.data.data || { developers: [], projects: [], posts: [] });
         }
       } catch {
-        // ignore
+        // ignore search errors
       } finally {
         if (!cancelled) setSearching(false);
       }
@@ -136,83 +148,178 @@ const Layout = () => {
     navigate('/login');
   };
 
+  const navigateFromNotification = (n) => {
+    if (!n.isRead) handleMarkRead(n._id);
+    setNotifOpen(false);
+    if (n.relatedConversation) {
+      navigate('/chat', { state: { conversationId: n.relatedConversation._id || n.relatedConversation } });
+    } else if (n.relatedProject) {
+      navigate(`/projects/${n.relatedProject._id || n.relatedProject}`);
+    } else if (n.relatedVideo) {
+      navigate('/reels');
+    } else if (n.relatedPost || n.relatedStory) {
+      navigate('/feed');
+    } else if (n.relatedUser) {
+      navigate(`/profile/${n.relatedUser._id || n.relatedUser}`);
+    }
+  };
+
   const navItems = [
     { path: '/dashboard', icon: Home, label: 'Dashboard' },
+    { path: '/feed', icon: Sparkles, label: 'Community Feed' },
+    { path: '/reels', icon: Film, label: 'Short Videos' },
     { path: '/discover', icon: Users, label: 'Discover' },
-    { path: '/feed', icon: Sparkles, label: 'Feed' },
     { path: '/projects', icon: Briefcase, label: 'Projects' },
-    { path: '/chat', icon: MessageSquare, label: 'Chat' },
+    { path: '/chat', icon: MessageSquare, label: 'Messages' },
+    { path: '/notifications', icon: Bell, label: 'Notifications', badge: unreadNotifications },
     { path: '/profile', icon: User, label: 'Profile' },
+    { path: '/settings', icon: SettingsIcon, label: 'Settings' },
   ];
 
   if (user?.role === 'admin') {
     navItems.push({ path: '/admin', icon: Shield, label: 'Admin' });
   }
 
+  const mobileBottomItems = [
+    { path: '/dashboard', icon: Home, label: 'Home' },
+    { path: '/feed', icon: Sparkles, label: 'Feed' },
+    { path: '/reels', icon: Film, label: 'Reels' },
+    { path: '/projects', icon: Briefcase, label: 'Projects' },
+    { path: '/chat', icon: MessageSquare, label: 'Chat' },
+  ];
+
+  const renderNavLink = (item, onClick) => {
+    const Icon = item.icon;
+    const isActive =
+      location.pathname === item.path ||
+      (item.path !== '/dashboard' && location.pathname.startsWith(`${item.path}/`));
+    return (
+      <Link
+        key={item.path}
+        to={item.path}
+        onClick={onClick}
+        className={`group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
+          isActive
+            ? 'bg-primary-500/15 text-primary-600 dark:text-primary-300 border border-primary-500/25 shadow-sm'
+            : 'text-secondary-600 dark:text-secondary-400 border border-transparent hover:bg-secondary-100 dark:hover:bg-white/[0.05] hover:text-secondary-900 dark:hover:text-white'
+        }`}
+      >
+        <span className="flex items-center gap-3 min-w-0">
+          <Icon className="w-[18px] h-[18px] shrink-0" />
+          <span className="truncate">{item.label}</span>
+        </span>
+        {item.badge > 0 && (
+          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-primary-600 text-white text-[10px] font-bold flex items-center justify-center">
+            {item.badge > 99 ? '99+' : item.badge}
+          </span>
+        )}
+      </Link>
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-secondary-50 dark:bg-secondary-950 text-secondary-900 dark:text-secondary-100 transition-colors">
+    <div className="min-h-screen bg-secondary-50 dark:bg-[#090c14] text-secondary-900 dark:text-secondary-100 transition-colors flex">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] btn btn-primary"
       >
         Skip to content
       </a>
-      <nav className="bg-white/90 dark:bg-secondary-900/90 backdrop-blur-md border-b border-secondary-200 dark:border-secondary-800 sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between h-16">
-            <div className="flex items-center">
-              <Link to="/dashboard" className="flex items-center space-x-2.5 group">
-                <div className="w-9 h-9 bg-primary-600 dark:bg-primary-500 rounded-xl flex items-center justify-center shadow-soft group-hover:bg-primary-700 transition-colors">
-                  <Sparkles className="w-5 h-5 text-white" />
+
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen border-r border-secondary-200/80 dark:border-white/[0.07] bg-white dark:bg-[#0d111b] z-40">
+        <div className="h-16 px-5 flex items-center border-b border-secondary-200/70 dark:border-white/[0.06]">
+          <Link to="/dashboard" className="flex items-center gap-2.5 group">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary-500 to-violet-600 flex items-center justify-center shadow-glow">
+              <Code2 className="w-5 h-5 text-white" />
+            </div>
+            <div className="leading-tight">
+              <span className="text-lg font-bold tracking-tight text-secondary-900 dark:text-white">
+                Dev<span className="text-primary-600 dark:text-primary-400">Connect</span>
+              </span>
+            </div>
+          </Link>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+          {navItems.map((item) => renderNavLink(item))}
+        </nav>
+
+        <div className="p-3 border-t border-secondary-200/70 dark:border-white/[0.06] space-y-2">
+          <Link
+            to="/profile"
+            className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-secondary-100 dark:hover:bg-white/[0.05] transition-colors"
+          >
+            <div className="w-9 h-9 rounded-xl bg-primary-600 flex items-center justify-center text-white text-sm font-bold shrink-0">
+              {user?.username?.charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold truncate text-secondary-900 dark:text-white leading-tight">
+                {user?.username}
+              </p>
+              <p className="text-[11px] text-secondary-500 dark:text-secondary-400 capitalize">
+                {user?.role} account
+              </p>
+            </div>
+          </Link>
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-secondary-500 dark:text-secondary-400 hover:text-red-500 hover:bg-red-500/10 transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            Sign out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Utility Header */}
+        <header className="sticky top-0 z-30 h-16 border-b border-secondary-200/80 dark:border-white/[0.07] bg-white/85 dark:bg-[#0d111b]/85 backdrop-blur-md">
+          <div className="h-full max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden p-2 rounded-xl text-secondary-500 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-white/[0.06]"
+                aria-label="Open navigation menu"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <Link to="/dashboard" className="lg:hidden flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary-500 to-violet-600 flex items-center justify-center">
+                  <Code2 className="w-4 h-4 text-white" />
                 </div>
-                <span className="text-xl font-bold tracking-tight text-secondary-900 dark:text-white">
-                  Code<span className="text-primary-600 dark:text-primary-400">Mandli</span>
+                <span className="font-bold tracking-tight text-secondary-900 dark:text-white">
+                  Dev<span className="text-primary-500">Connect</span>
                 </span>
               </Link>
-            </div>
 
-            {/* Desktop Navigation */}
-            <div className="hidden md:flex items-center space-x-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = location.pathname === item.path || (item.path !== '/dashboard' && location.pathname.startsWith(item.path + '/'));
-                return (
-                  <Link
-                    key={item.path}
-                    to={item.path}
-                    className={`inline-flex items-center px-3.5 py-2 rounded-xl text-sm font-medium transition-all duration-200 ${
-                      isActive
-                        ? 'bg-primary-50 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300 shadow-soft'
-                        : 'text-secondary-600 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-secondary-800 hover:text-secondary-900'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 mr-2" />
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </div>
-
-            <div className="hidden md:flex items-center space-x-3">
-              {/* Global Search */}
               <button
                 onClick={() => setSearchOpen(true)}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-secondary-200 dark:border-secondary-700 text-xs text-secondary-500 dark:text-secondary-400 hover:bg-secondary-100 dark:hover:bg-secondary-800 transition-colors"
+                className="hidden sm:inline-flex items-center gap-2.5 w-64 md:w-80 px-3.5 py-2 rounded-xl border border-secondary-200 dark:border-white/[0.08] bg-secondary-50/80 dark:bg-white/[0.03] text-xs text-secondary-500 dark:text-secondary-400 hover:border-primary-500/40 transition-colors"
                 aria-label="Global search"
-                title="Search (Ctrl+K)"
               >
-                <Search className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">Search...</span>
-                <kbd className="hidden lg:inline px-1.5 py-0.5 text-[10px] rounded bg-secondary-100 dark:bg-secondary-800 text-secondary-500">
+                <Search className="w-3.5 h-3.5 shrink-0" />
+                <span className="flex-1 text-left truncate">Search developers, projects, posts...</span>
+                <kbd className="px-1.5 py-0.5 text-[10px] rounded bg-secondary-200/70 dark:bg-white/[0.08] text-secondary-500 dark:text-secondary-400">
                   Ctrl+K
                 </kbd>
               </button>
+            </div>
 
-              {/* Theme toggle */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setSearchOpen(true)}
+                className="sm:hidden p-2 rounded-xl text-secondary-500 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-white/[0.06]"
+                aria-label="Search"
+              >
+                <Search className="w-5 h-5" />
+              </button>
+
               <button
                 onClick={() => setDarkMode(!darkMode)}
-                className="p-2 text-secondary-500 hover:text-secondary-700 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-secondary-800 rounded-xl transition-colors"
-                title={darkMode ? 'Light mode' : 'Dark mode'}
+                className="p-2 text-secondary-500 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-white/[0.06] rounded-xl transition-colors"
+                title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
                 aria-label="Toggle theme"
               >
                 {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
@@ -222,53 +329,41 @@ const Layout = () => {
               <div className="relative" ref={notifRef}>
                 <button
                   onClick={toggleNotifications}
-                  className="relative p-2 text-secondary-500 hover:text-secondary-700 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-secondary-800 rounded-xl transition-colors"
+                  className="relative p-2 text-secondary-500 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-white/[0.06] rounded-xl transition-colors"
                   aria-label="Notifications"
                 >
                   <Bell className="w-5 h-5" />
                   {unreadNotifications > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-primary-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
                       {unreadNotifications > 99 ? '99+' : unreadNotifications}
                     </span>
                   )}
                 </button>
 
                 {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-secondary-900 rounded-2xl shadow-medium border border-secondary-200 dark:border-secondary-800 overflow-hidden z-50">
-                    <div className="p-3 border-b border-secondary-200 dark:border-secondary-800 flex items-center justify-between">
+                  <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-[#131826] rounded-2xl shadow-medium border border-secondary-200 dark:border-white/[0.09] overflow-hidden z-50">
+                    <div className="p-3 border-b border-secondary-200 dark:border-white/[0.08] flex items-center justify-between">
                       <span className="font-semibold text-sm text-secondary-900 dark:text-white">Notifications</span>
                       {unreadNotifications > 0 && (
                         <button
                           onClick={handleMarkAllRead}
-                          className="text-xs text-primary-600 hover:underline flex items-center gap-1"
+                          className="text-xs text-primary-500 hover:underline flex items-center gap-1"
                         >
                           <CheckCheck className="w-3.5 h-3.5" />
                           Mark all read
                         </button>
                       )}
                     </div>
-                    <div className="max-h-80 overflow-y-auto divide-y divide-secondary-100 dark:divide-secondary-800">
+                    <div className="max-h-80 overflow-y-auto divide-y divide-secondary-100 dark:divide-white/[0.06]">
                       {notifications.length === 0 ? (
                         <p className="p-6 text-center text-sm text-secondary-500">No notifications yet</p>
                       ) : (
                         notifications.map((n) => (
                           <div
                             key={n._id}
-                            onClick={() => {
-                              if (!n.isRead) handleMarkRead(n._id);
-                              setNotifOpen(false);
-                              if (n.relatedConversation) {
-                                navigate('/chat', { state: { conversationId: n.relatedConversation._id || n.relatedConversation } });
-                              } else if (n.relatedProject) {
-                                navigate(`/projects/${n.relatedProject._id || n.relatedProject}`);
-                              } else if (n.relatedPost) {
-                                navigate('/feed');
-                              } else if (n.relatedUser) {
-                                navigate(`/profile/${n.relatedUser._id || n.relatedUser}`);
-                              }
-                            }}
-                            className={`p-3 cursor-pointer hover:bg-secondary-50 dark:hover:bg-secondary-800 ${
-                              !n.isRead ? 'bg-primary-50/50 dark:bg-primary-900/20' : ''
+                            onClick={() => navigateFromNotification(n)}
+                            className={`p-3 cursor-pointer hover:bg-secondary-50 dark:hover:bg-white/[0.04] ${
+                              !n.isRead ? 'bg-primary-500/10' : ''
                             }`}
                           >
                             <p className="text-xs font-semibold text-secondary-900 dark:text-white">{n.title}</p>
@@ -283,7 +378,7 @@ const Layout = () => {
                     <Link
                       to="/notifications"
                       onClick={() => setNotifOpen(false)}
-                      className="block p-2.5 text-center text-xs font-medium text-primary-600 hover:bg-secondary-50 dark:hover:bg-secondary-800 border-t border-secondary-200 dark:border-secondary-800"
+                      className="block p-2.5 text-center text-xs font-medium text-primary-500 hover:bg-secondary-50 dark:hover:bg-white/[0.04] border-t border-secondary-200 dark:border-white/[0.08]"
                     >
                       View all notifications
                     </Link>
@@ -291,112 +386,89 @@ const Layout = () => {
                 )}
               </div>
 
-              <Link to="/profile" className="flex items-center space-x-2.5 pl-3 border-l border-secondary-200 dark:border-secondary-800">
-                <div className="w-9 h-9 bg-primary-600 dark:bg-primary-500 rounded-xl flex items-center justify-center shadow-soft">
-                  <span className="text-white text-sm font-semibold">
-                    {user?.username?.charAt(0).toUpperCase()}
-                  </span>
-                </div>
-                <div className="hidden lg:block">
-                  <p className="text-sm font-semibold text-secondary-900 dark:text-white leading-tight">{user?.username}</p>
-                  <p className="text-xs text-secondary-500 dark:text-secondary-400 capitalize">{user?.role}</p>
-                </div>
-              </Link>
-
-              <button
-                onClick={handleLogout}
-                className="p-2 text-secondary-500 dark:text-secondary-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-colors"
-                title="Logout"
-                aria-label="Logout"
+              <Link
+                to="/settings"
+                className="hidden sm:inline-flex p-2 text-secondary-500 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-white/[0.06] rounded-xl transition-colors"
+                aria-label="Settings"
               >
-                <LogOut className="w-5 h-5" />
+                <SettingsIcon className="w-5 h-5" />
+              </Link>
+            </div>
+          </div>
+        </header>
+
+        <main id="main-content" className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-8">
+          <Outlet />
+        </main>
+      </div>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="w-72 max-w-[82vw] h-full bg-white dark:bg-[#0d111b] border-r border-secondary-200 dark:border-white/[0.08] flex flex-col shadow-2xl">
+            <div className="h-16 px-4 flex items-center justify-between border-b border-secondary-200 dark:border-white/[0.07]">
+              <Link to="/dashboard" onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary-500 to-violet-600 flex items-center justify-center">
+                  <Code2 className="w-4 h-4 text-white" />
+                </div>
+                <span className="font-bold text-secondary-900 dark:text-white">
+                  Dev<span className="text-primary-500">Connect</span>
+                </span>
+              </Link>
+              <button
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-1.5 rounded-lg text-secondary-500 hover:bg-secondary-100 dark:hover:bg-white/[0.06]"
+                aria-label="Close menu"
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
-
-            {/* Mobile controls */}
-            <div className="md:hidden flex items-center gap-2">
-              <Link to="/notifications" aria-label="Notifications" className="relative p-2 text-secondary-500 dark:text-secondary-300">
-                <Bell className="w-5 h-5" />
-                {unreadNotifications > 0 && (
-                  <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
-                )}
-              </Link>
+            <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+              {navItems.map((item) => renderNavLink(item, () => setMobileMenuOpen(false)))}
+            </nav>
+            <div className="p-4 border-t border-secondary-200 dark:border-white/[0.07]">
               <button
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="p-2 text-secondary-500 dark:text-secondary-300 hover:text-secondary-700 hover:bg-secondary-100 dark:hover:bg-secondary-800 rounded-xl"
-                aria-label="Toggle menu"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleLogout();
+                }}
+                className="btn btn-secondary w-full text-red-500 hover:text-red-600"
               >
-                {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+                <LogOut className="w-4 h-4 mr-2" /> Sign out
               </button>
             </div>
           </div>
+          <div className="flex-1 bg-black/60 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)} />
         </div>
+      )}
 
-        {/* Mobile menu */}
-        {mobileMenuOpen && (
-          <div className="md:hidden border-t border-secondary-200 dark:border-secondary-800 bg-white dark:bg-secondary-900">
-            <div className="px-4 pt-2 pb-4 space-y-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = location.pathname === item.path;
-                return (
-                  <Link
-                    key={item.path}
-                    to={item.path}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center px-4 py-3 rounded-xl text-sm font-medium transition-all duration-150 ${
-                      isActive
-                        ? 'bg-primary-50 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300'
-                        : 'text-secondary-600 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-secondary-800'
-                    }`}
-                  >
-                    <Icon className="w-5 h-5 mr-3" />
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </div>
-            <div className="px-4 py-4 border-t border-secondary-200 dark:border-secondary-800 flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 bg-primary-600 dark:bg-primary-500 rounded-xl flex items-center justify-center">
-                  <span className="text-white font-semibold">
-                    {user?.username?.charAt(0).toUpperCase()}
-                  </span>
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-secondary-900 dark:text-white">{user?.username}</p>
-                  <p className="text-xs text-secondary-500 dark:text-secondary-400 capitalize">{user?.role}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setDarkMode(!darkMode)}
-                  aria-label="Toggle theme"
-                  className="p-2 text-secondary-500 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-secondary-800 rounded-xl"
-                >
-                  {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-                </button>
-                <button
-                  onClick={handleLogout}
-                  aria-label="Logout"
-                  className="p-2 text-secondary-500 dark:text-secondary-300 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-colors"
-                >
-                  <LogOut className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+      {/* Mobile Bottom Navigation */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 bg-white/95 dark:bg-[#0d111b]/95 backdrop-blur-md border-t border-secondary-200 dark:border-white/[0.08] flex items-center justify-around px-2">
+        {mobileBottomItems.map((item) => {
+          const Icon = item.icon;
+          const isActive =
+            location.pathname === item.path ||
+            (item.path !== '/dashboard' && location.pathname.startsWith(`${item.path}/`));
+          return (
+            <Link
+              key={item.path}
+              to={item.path}
+              className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 rounded-xl text-[11px] font-medium transition-colors ${
+                isActive ? 'text-primary-600 dark:text-primary-400' : 'text-secondary-500 dark:text-secondary-400'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
       </nav>
 
-      <main id="main-content" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <Outlet />
-      </main>
-
+      {/* Global Search Modal */}
       <Modal
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
-        title="Search CodeMandli"
+        title="Search DevConnect"
         icon={Search}
         maxWidth="xl"
       >
@@ -435,7 +507,7 @@ const Layout = () => {
                           setSearchOpen(false);
                           navigate(`/profile/${d.user?._id}`);
                         }}
-                        className="w-full text-left p-2.5 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-secondary-800 flex items-center gap-3"
+                        className="w-full text-left p-2.5 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-white/[0.07] flex items-center gap-3"
                       >
                         <Avatar src={d.avatar} name={d.fullName || d.user?.username} size="sm" />
                         <div>
@@ -464,7 +536,7 @@ const Layout = () => {
                           setSearchOpen(false);
                           navigate(`/projects/${p._id}`);
                         }}
-                        className="w-full text-left p-2.5 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-secondary-800 flex items-center justify-between"
+                        className="w-full text-left p-2.5 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-white/[0.07] flex items-center justify-between"
                       >
                         <div>
                           <p className="text-sm font-medium text-secondary-900 dark:text-white">{p.title}</p>
@@ -491,9 +563,9 @@ const Layout = () => {
                           setSearchOpen(false);
                           navigate('/feed');
                         }}
-                        className="w-full text-left p-2.5 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-secondary-800"
+                        className="w-full text-left p-2.5 rounded-xl surface-muted hover:bg-secondary-100 dark:hover:bg-white/[0.07]"
                       >
-                        <p className="text-xs font-semibold text-primary-600 dark:text-primary-400">@{post.author?.username}</p>
+                        <p className="text-xs font-semibold text-primary-500">@{post.author?.username}</p>
                         <p className="text-sm text-secondary-700 dark:text-secondary-300 line-clamp-1">{post.content}</p>
                       </button>
                     ))}

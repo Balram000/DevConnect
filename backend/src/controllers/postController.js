@@ -13,6 +13,27 @@ const extractHashtags = (content = '') => {
   return Array.from(new Set(matches.map((m) => m.slice(1).toLowerCase())));
 };
 
+const extractMentions = async (content = '', excludeUserId = null) => {
+  const matches = String(content).match(/@([a-zA-Z0-9_]{3,20})/g) || [];
+  const usernames = Array.from(new Set(matches.map((m) => m.slice(1).toLowerCase())));
+  if (usernames.length === 0) return [];
+  const regexes = usernames.map((u) => new RegExp(`^${escapeRegex(u)}$`, 'i'));
+  const users = await User.find({ username: { $in: regexes } }).select('_id username');
+  return users.filter((u) => !excludeUserId || u._id.toString() !== excludeUserId.toString());
+};
+
+const sanitizeVideo = (video) => {
+  if (!video || typeof video !== 'object' || !video.url?.trim()) {
+    return undefined;
+  }
+  return {
+    url: String(video.url).trim(),
+    publicId: String(video.publicId || '').trim(),
+    thumbnailUrl: String(video.thumbnailUrl || '').trim(),
+    duration: Number(video.duration || 0),
+  };
+};
+
 const sanitizeCodeSnippet = (snippet) => {
   if (!snippet || typeof snippet !== 'object' || !snippet.code?.trim()) {
     return undefined;
@@ -70,11 +91,32 @@ export const getAllPosts = asyncHandler(async (req, res) => {
   const total = await Post.countDocuments(filter);
 
   let posts;
-  if (sort === 'popular') {
+  if (sort === 'popular' || sort === 'recommended') {
     const agg = await Post.aggregate([
       { $match: filter },
-      { $addFields: { likesCount: { $size: { $ifNull: ['$likes', []] } } } },
-      { $sort: { likesCount: -1, createdAt: -1 } },
+      {
+        $addFields: {
+          likesCount: { $size: { $ifNull: ['$likes', []] } },
+          commentsCount: { $size: { $ifNull: ['$comments', []] } },
+          sharesVal: { $ifNull: ['$sharesCount', 0] },
+        },
+      },
+      ...(sort === 'recommended'
+        ? [
+            {
+              $addFields: {
+                score: {
+                  $add: [
+                    { $multiply: ['$likesCount', 3] },
+                    { $multiply: ['$commentsCount', 4] },
+                    { $multiply: ['$sharesVal', 5] },
+                  ],
+                },
+              },
+            },
+            { $sort: { score: -1, createdAt: -1 } },
+          ]
+        : [{ $sort: { likesCount: -1, createdAt: -1 } }]),
       { $skip: skip },
       { $limit: limitNum },
       { $project: { _id: 1 } },
@@ -139,15 +181,29 @@ export const getPostById = asyncHandler(async (req, res) => {
 // @route   POST /api/v1/posts
 // @access  Private
 export const createPost = asyncHandler(async (req, res) => {
-  const { content, images, codeSnippet } = req.body;
+  const { content, images, codeSnippet, video } = req.body;
+  const mentionedUsers = await extractMentions(content, req.user._id);
 
   const post = await Post.create({
     author: req.user._id,
     content,
     images: Array.isArray(images) ? images : [],
+    video: sanitizeVideo(video),
     hashtags: extractHashtags(content),
+    mentions: mentionedUsers.map((u) => u._id),
     codeSnippet: sanitizeCodeSnippet(codeSnippet),
   });
+
+  for (const mentioned of mentionedUsers) {
+    await createNotification({
+      recipient: mentioned._id,
+      type: 'mention',
+      title: 'You were mentioned',
+      message: `${req.user.username} mentioned you in a post`,
+      relatedUser: req.user._id,
+      relatedPost: post._id,
+    });
+  }
 
   const populatedPost = await Post.findById(post._id)
     .populate('author', 'username email')
@@ -277,6 +333,21 @@ export const toggleBookmark = asyncHandler(async (req, res) => {
   res.status(200).json(
     new ApiResponse(200, enriched, alreadyBookmarked ? 'Bookmark removed' : 'Post saved to bookmarks')
   );
+});
+
+// @desc    Increment post share count
+// @route   POST /api/v1/posts/:id/share
+// @access  Private
+export const sharePost = asyncHandler(async (req, res) => {
+  const post = await Post.findByIdAndUpdate(
+    req.params.id,
+    { $inc: { sharesCount: 1 } },
+    { new: true }
+  ).select('sharesCount');
+  if (!post) {
+    return res.status(404).json(new ApiResponse(404, null, 'Post not found'));
+  }
+  res.status(200).json(new ApiResponse(200, post, 'Post share recorded'));
 });
 
 // @desc    Get post comments

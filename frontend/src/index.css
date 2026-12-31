@@ -59,16 +59,24 @@
   }
 
   .card {
-    @apply bg-white dark:bg-secondary-900 rounded-2xl shadow-soft border border-secondary-200/80 dark:border-secondary-800;
-    @apply transition-shadow duration-200;
+    @apply bg-white dark:bg-[#111522] rounded-2xl shadow-soft border border-secondary-200/80 dark:border-white/[0.08];
+    @apply transition-all duration-200;
   }
 
   .card:hover {
-    @apply shadow-medium;
+    @apply shadow-medium dark:border-primary-500/25;
   }
 
   .surface-muted {
-    @apply bg-secondary-50 dark:bg-secondary-800/60 border border-secondary-200/70 dark:border-secondary-800;
+    @apply bg-secondary-50 dark:bg-white/[0.04] border border-secondary-200/70 dark:border-white/[0.07];
+  }
+
+  .story-ring {
+    @apply bg-gradient-to-tr from-primary-500 via-violet-500 to-fuchsia-500 p-[2.5px] rounded-full;
+  }
+
+  .story-ring-seen {
+    @apply bg-secondary-300 dark:bg-secondary-700 p-[2px] rounded-full;
   }
 
   .badge {

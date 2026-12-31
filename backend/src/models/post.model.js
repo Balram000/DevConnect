@@ -18,6 +18,27 @@ const postSchema = new mongoose.Schema(
         type: String,
       },
     ],
+    video: {
+      url: {
+        type: String,
+        trim: true,
+        default: "",
+      },
+      publicId: {
+        type: String,
+        trim: true,
+        default: "",
+      },
+      thumbnailUrl: {
+        type: String,
+        trim: true,
+        default: "",
+      },
+      duration: {
+        type: Number,
+        default: 0,
+      },
+    },
     hashtags: [
       {
         type: String,
@@ -25,6 +46,17 @@ const postSchema = new mongoose.Schema(
         trim: true,
       },
     ],
+    mentions: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
+    sharesCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     codeSnippet: {
       language: {
         type: String,
@@ -70,6 +102,7 @@ const postSchema = new mongoose.Schema(
 postSchema.index({ author: 1 });
 postSchema.index({ createdAt: -1 });
 postSchema.index({ hashtags: 1 });
+postSchema.index({ mentions: 1 });
 postSchema.index({ bookmarks: 1 });
 postSchema.index({ content: "text" });
 

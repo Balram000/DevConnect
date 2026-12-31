@@ -9,7 +9,19 @@ const notificationSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["connection", "collaboration", "message", "like", "comment", "system"],
+      enum: [
+        "connection",
+        "collaboration",
+        "message",
+        "like",
+        "comment",
+        "mention",
+        "story_reaction",
+        "story_reply",
+        "video_like",
+        "video_comment",
+        "system",
+      ],
       required: true,
     },
     title: {
@@ -35,6 +47,14 @@ const notificationSchema = new mongoose.Schema(
     relatedConversation: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Conversation",
+    },
+    relatedStory: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Story",
+    },
+    relatedVideo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Video",
     },
     isRead: {
       type: Boolean,

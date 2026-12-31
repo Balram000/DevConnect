@@ -18,6 +18,8 @@ const Projects = lazy(() => import('./pages/Projects'));
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'));
 const Chat = lazy(() => import('./pages/Chat'));
 const Notifications = lazy(() => import('./pages/Notifications'));
+const Reels = lazy(() => import('./pages/Reels'));
+const Settings = lazy(() => import('./pages/Settings'));
 const Admin = lazy(() => import('./pages/Admin'));
 
 const PageLoader = () => (
@@ -108,10 +110,13 @@ function App() {
                 <Route path="profile" element={<Profile />} />
                 <Route path="profile/:userId" element={<Profile />} />
                 <Route path="feed" element={<Feed />} />
+                <Route path="reels" element={<Reels />} />
+                <Route path="videos" element={<Reels />} />
                 <Route path="projects" element={<Projects />} />
                 <Route path="projects/:id" element={<ProjectDetail />} />
                 <Route path="chat" element={<Chat />} />
                 <Route path="notifications" element={<Notifications />} />
+                <Route path="settings" element={<Settings />} />
                 <Route
                   path="admin"
                   element={

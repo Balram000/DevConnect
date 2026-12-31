@@ -8,7 +8,7 @@ import asyncHandler from '../utils/asyncHandler.js';
 
 const UPLOAD_DIR = path.resolve('uploads');
 
-const isCloudinaryConfigured = () => {
+export const isCloudinaryConfigured = () => {
   const name = process.env.CLOUDINARY_CLOUD_NAME;
   const key = process.env.CLOUDINARY_API_KEY;
   const secret = process.env.CLOUDINARY_API_SECRET;
@@ -22,24 +22,46 @@ const isCloudinaryConfigured = () => {
   );
 };
 
-const uploadBufferToCloudinary = (file) =>
+const detectResourceType = (mimeType = '') => {
+  if (mimeType.startsWith('video/')) return 'video';
+  if (mimeType.startsWith('image/')) return 'image';
+  return 'raw';
+};
+
+export const uploadBufferToCloudinary = (file, options = {}) =>
   new Promise((resolve, reject) => {
+    const resourceType = options.resourceType || 'auto';
+    const folder = options.folder || 'codemandli';
     const stream = cloudinary.uploader.upload_stream(
-      { folder: 'codemandli', resource_type: 'auto' },
+      { folder, resource_type: resourceType },
       (error, result) => {
         if (error) return reject(error);
+        const resolvedType =
+          result.resource_type === 'video'
+            ? 'video'
+            : result.resource_type === 'image'
+            ? 'image'
+            : 'raw';
+        const thumbnailUrl =
+          resolvedType === 'video'
+            ? result.secure_url.replace(/\.[a-z0-9]+$/i, '.jpg')
+            : '';
         return resolve({
           url: result.secure_url,
           publicId: result.public_id,
           originalName: file.originalname,
           mimeType: file.mimetype,
+          resourceType: resolvedType,
+          bytes: result.bytes || file.size || 0,
+          duration: Number(result.duration || 0),
+          thumbnailUrl,
         });
       }
     );
     stream.end(file.buffer);
   });
 
-const saveBufferLocally = async (file) => {
+export const saveBufferLocally = async (file) => {
   await fs.promises.mkdir(UPLOAD_DIR, { recursive: true });
   const safeExt = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
   const filename = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${safeExt}`;
@@ -50,6 +72,10 @@ const saveBufferLocally = async (file) => {
     publicId: filename,
     originalName: file.originalname,
     mimeType: file.mimetype,
+    resourceType: detectResourceType(file.mimetype),
+    bytes: file.size || file.buffer?.length || 0,
+    duration: 0,
+    thumbnailUrl: '',
   };
 };
 
@@ -71,10 +97,71 @@ export const uploadImage = asyncHandler(async (req, res) => {
     publicId: uploaded.publicId,
     url: uploaded.url,
     mimeType: uploaded.mimeType || '',
+    resourceType: uploaded.resourceType || detectResourceType(uploaded.mimeType),
+    bytes: uploaded.bytes || 0,
+    duration: uploaded.duration || 0,
     storage: useCloudinary ? 'cloudinary' : 'local',
   });
 
   res.status(200).json(new ApiResponse(200, uploaded, 'File uploaded successfully'));
+});
+
+// @desc    Upload single video (posts / reels)
+// @route   POST /api/v1/upload/video
+// @access  Private
+export const uploadVideo = asyncHandler(async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json(new ApiResponse(400, null, 'No video file uploaded'));
+  }
+
+  const useCloudinary = isCloudinaryConfigured();
+  const uploaded = useCloudinary
+    ? await uploadBufferToCloudinary(req.file, { folder: 'devconnect/videos', resourceType: 'video' })
+    : await saveBufferLocally(req.file);
+
+  await Upload.create({
+    owner: req.user._id,
+    publicId: uploaded.publicId,
+    url: uploaded.url,
+    mimeType: uploaded.mimeType || '',
+    resourceType: 'video',
+    bytes: uploaded.bytes || 0,
+    duration: uploaded.duration || 0,
+    storage: useCloudinary ? 'cloudinary' : 'local',
+  });
+
+  res.status(200).json(new ApiResponse(200, uploaded, 'Video uploaded successfully'));
+});
+
+// @desc    Upload story media (image or short video)
+// @route   POST /api/v1/upload/media
+// @access  Private
+export const uploadMedia = asyncHandler(async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json(new ApiResponse(400, null, 'No media file uploaded'));
+  }
+
+  const resourceType = detectResourceType(req.file.mimetype);
+  const useCloudinary = isCloudinaryConfigured();
+  const uploaded = useCloudinary
+    ? await uploadBufferToCloudinary(req.file, {
+        folder: 'devconnect/stories',
+        resourceType: resourceType === 'video' ? 'video' : 'image',
+      })
+    : await saveBufferLocally(req.file);
+
+  await Upload.create({
+    owner: req.user._id,
+    publicId: uploaded.publicId,
+    url: uploaded.url,
+    mimeType: uploaded.mimeType || '',
+    resourceType: uploaded.resourceType || resourceType,
+    bytes: uploaded.bytes || 0,
+    duration: uploaded.duration || 0,
+    storage: useCloudinary ? 'cloudinary' : 'local',
+  });
+
+  res.status(200).json(new ApiResponse(200, uploaded, 'Media uploaded successfully'));
 });
 
 // @desc    Delete uploaded file
@@ -99,8 +186,14 @@ export const deleteImage = asyncHandler(async (req, res) => {
     return res.status(403).json(new ApiResponse(403, null, 'Not authorized to delete this file'));
   }
 
-  if (isCloudinaryConfigured() && !safeName.includes('.')) {
-    await cloudinary.uploader.destroy(publicId);
+  const storedOnCloudinary = uploadRecord
+    ? uploadRecord.storage === 'cloudinary'
+    : isCloudinaryConfigured() && !safeName.includes('.');
+
+  if (storedOnCloudinary && isCloudinaryConfigured()) {
+    await cloudinary.uploader.destroy(publicId, {
+      resource_type: uploadRecord?.resourceType || 'image',
+    });
   } else {
     const localPath = path.join(UPLOAD_DIR, safeName);
     if (fs.existsSync(localPath)) {
@@ -133,6 +226,9 @@ export const uploadMultipleImages = asyncHandler(async (req, res) => {
       publicId: file.publicId,
       url: file.url,
       mimeType: file.mimeType || '',
+      resourceType: file.resourceType || detectResourceType(file.mimeType),
+      bytes: file.bytes || 0,
+      duration: file.duration || 0,
       storage: useCloudinary ? 'cloudinary' : 'local',
     }))
   );

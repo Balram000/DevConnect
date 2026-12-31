@@ -62,6 +62,36 @@ export const uploadSingleFile = async (file, onProgress) => {
   return response.data.data;
 };
 
+export const uploadVideoFile = async (file, onProgress) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await api.post('/upload/video', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress: (progressEvent) => {
+      if (onProgress && progressEvent.total) {
+        const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+        onProgress(percent);
+      }
+    },
+  });
+  return response.data.data;
+};
+
+export const uploadMediaFile = async (file, onProgress) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await api.post('/upload/media', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress: (progressEvent) => {
+      if (onProgress && progressEvent.total) {
+        const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+        onProgress(percent);
+      }
+    },
+  });
+  return response.data.data;
+};
+
 export const getErrorMessage = (error, fallback = 'Something went wrong') => {
   const data = error?.response?.data;
   if (Array.isArray(data?.errors) && data.errors.length > 0) {

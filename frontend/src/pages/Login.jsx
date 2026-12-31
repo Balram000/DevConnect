@@ -41,7 +41,7 @@ const Login = () => {
             <Sparkles className="w-6 h-6 text-white" />
           </div>
           <h2 className="text-3xl font-bold tracking-tight text-secondary-900 dark:text-white">Welcome back</h2>
-          <p className="mt-2 text-secondary-600 dark:text-secondary-400">Sign in to your CodeMandli account</p>
+          <p className="mt-2 text-secondary-600 dark:text-secondary-400">Sign in to your DevConnect account</p>
         </div>
 
         <div className="card p-7 sm:p-8">

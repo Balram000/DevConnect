@@ -13,7 +13,10 @@ const getNotificationTarget = (n) => {
   if (n.relatedProject) {
     return { path: `/projects/${n.relatedProject._id || n.relatedProject}` };
   }
-  if (n.relatedPost) {
+  if (n.relatedVideo) {
+    return { path: '/reels' };
+  }
+  if (n.relatedPost || n.relatedStory) {
     return { path: '/feed' };
   }
   if (n.relatedUser) {
