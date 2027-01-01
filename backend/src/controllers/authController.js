@@ -287,7 +287,7 @@ export const verifyResetOtp = asyncHandler(async (req, res) => {
         otpAttempts: { $lt: MAX_OTP_ATTEMPTS },
       },
       { $inc: { otpAttempts: 1 } },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!updated || updated.otpAttempts >= MAX_OTP_ATTEMPTS) {
@@ -330,7 +330,7 @@ export const verifyResetOtp = asyncHandler(async (req, res) => {
         resetTokenExpiresAt,
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   if (!consumed) {
@@ -373,7 +373,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
         invalidatedAt: now,
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   if (!resetRecord) {

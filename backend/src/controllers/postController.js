@@ -342,7 +342,7 @@ export const sharePost = asyncHandler(async (req, res) => {
   const post = await Post.findByIdAndUpdate(
     req.params.id,
     { $inc: { sharesCount: 1 } },
-    { new: true }
+    { returnDocument: 'after' }
   ).select('sharesCount');
   if (!post) {
     return res.status(404).json(new ApiResponse(404, null, 'Post not found'));

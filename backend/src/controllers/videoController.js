@@ -83,7 +83,7 @@ export const viewVideo = asyncHandler(async (req, res) => {
   const video = await Video.findByIdAndUpdate(
     req.params.id,
     { $inc: { viewsCount: 1 } },
-    { new: true }
+    { returnDocument: 'after' }
   ).select('viewsCount');
   if (!video) return res.status(404).json(new ApiResponse(404, null, 'Video not found'));
   res.status(200).json(new ApiResponse(200, video, 'View recorded'));
@@ -150,7 +150,7 @@ export const shareVideo = asyncHandler(async (req, res) => {
   const video = await Video.findByIdAndUpdate(
     req.params.id,
     { $inc: { sharesCount: 1 } },
-    { new: true }
+    { returnDocument: 'after' }
   ).select('sharesCount');
   if (!video) return res.status(404).json(new ApiResponse(404, null, 'Video not found'));
   res.status(200).json(new ApiResponse(200, video, 'Share count updated'));
