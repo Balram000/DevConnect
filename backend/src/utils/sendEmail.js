@@ -1,24 +1,76 @@
-import nodemailer from 'nodemailer';
+const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
+const EMAIL_TIMEOUT_MS = 10000;
+
+export const isEmailConfigured = () => {
+  return Boolean(process.env.BREVO_API_KEY?.trim() && process.env.EMAIL_FROM?.trim());
+};
 
 const sendEmail = async (options) => {
-  const transporter = nodemailer.createTransport({
-    host: process.env.EMAIL_HOST,
-    port: process.env.EMAIL_PORT,
-    auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASS,
-    },
-  });
+  const apiKey = process.env.BREVO_API_KEY?.trim();
+  const senderEmail = process.env.EMAIL_FROM?.trim();
+  const senderName = process.env.EMAIL_FROM_NAME?.trim() || 'CodeMandli';
 
-  const message = {
-    from: `${process.env.EMAIL_FROM_NAME} <${process.env.EMAIL_FROM}>`,
-    to: options.email,
+  if (!apiKey || !senderEmail) {
+    throw new Error('Email service is not configured (missing BREVO_API_KEY or EMAIL_FROM)');
+  }
+
+  if (!options?.email || !options?.subject) {
+    throw new Error('Email recipient and subject are required');
+  }
+
+  const payload = {
+    sender: {
+      name: senderName,
+      email: senderEmail,
+    },
+    to: [{ email: options.email }],
     subject: options.subject,
-    text: options.message,
-    html: options.html,
+    ...(options.html ? { htmlContent: options.html } : {}),
+    ...(options.message ? { textContent: options.message } : {}),
   };
 
-  await transporter.sendMail(message);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), EMAIL_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(BREVO_API_URL, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        'api-key': apiKey,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      let providerMessage = `Brevo API request failed with status ${response.status}`;
+      try {
+        const errorBody = await response.json();
+        if (errorBody?.code) {
+          providerMessage = `Brevo API error (${response.status}: ${errorBody.code})`;
+        }
+      } catch {
+        // Ignore JSON parse errors; do not expose raw response body
+      }
+      const error = new Error(providerMessage);
+      error.statusCode = 502;
+      throw error;
+    }
+
+    const data = await response.json().catch(() => ({}));
+    return { messageId: data?.messageId || null };
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      const timeoutError = new Error('Brevo API request timed out');
+      timeoutError.statusCode = 504;
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 };
 
 export default sendEmail;

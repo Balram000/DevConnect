@@ -27,6 +27,9 @@ import videoRoutes from './routes/videoRoutes.js';
 
 const app = express();
 
+// Trust first proxy (e.g. Render) so rate limiting uses accurate client IPs
+app.set('trust proxy', 1);
+
 // Security headers (allow cross-origin resource loading for uploaded media)
 app.use(
   helmet({

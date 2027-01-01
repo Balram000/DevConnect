@@ -72,9 +72,24 @@ const userSchema = new mongoose.Schema(
       },
     ],
 
-    emailVerificationToken: String,
-    resetPasswordToken: String,
-    resetPasswordExpire: Date,
+    tokenVersion: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
+
+    emailVerificationToken: {
+      type: String,
+      select: false,
+    },
+    resetPasswordToken: {
+      type: String,
+      select: false,
+    },
+    resetPasswordExpire: {
+      type: Date,
+      select: false,
+    },
   },
   {
     timestamps: true,

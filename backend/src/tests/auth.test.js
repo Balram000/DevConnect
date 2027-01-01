@@ -1,6 +1,20 @@
+import { jest } from '@jest/globals';
 import request from 'supertest';
 import app from '../app.js';
 import User from '../models/usermodel.js';
+import PasswordReset from '../models/passwordReset.model.js';
+import sendEmail from '../utils/sendEmail.js';
+import {
+  MAX_OTP_ATTEMPTS,
+  PASSWORD_RESET_PURPOSE,
+  hashPasswordResetOtp,
+} from '../services/authService.js';
+
+const extractOtpFromBrevoBody = (body) => {
+  const parsed = JSON.parse(body);
+  const match = String(parsed.textContent || '').match(/\b(\d{6})\b/);
+  return match ? match[1] : null;
+};
 
 describe('Auth Endpoints', () => {
   describe('POST /api/v1/auth/register', () => {
@@ -49,7 +63,7 @@ describe('Auth Endpoints', () => {
       });
     });
 
-    it('should login with valid credentials and fetch /me', async () => {
+    it('should login with valid credentials and fetch /me without exposing sensitive fields', async () => {
       const res = await request(app)
         .post('/api/v1/auth/login')
         .send({
@@ -66,6 +80,10 @@ describe('Auth Endpoints', () => {
 
       expect(meRes.statusCode).toBe(200);
       expect(meRes.body.data.user.username).toBe('testuser');
+      expect(meRes.body.data.user).not.toHaveProperty('password');
+      expect(meRes.body.data.user).not.toHaveProperty('tokenVersion');
+      expect(meRes.body.data.user).not.toHaveProperty('resetPasswordToken');
+      expect(meRes.body.data.user).not.toHaveProperty('emailVerificationToken');
     });
 
     it('should fail with invalid credentials', async () => {
@@ -92,29 +110,318 @@ describe('Auth Endpoints', () => {
 
       expect(res.statusCode).toBe(403);
     });
+  });
 
-    it('should handle forgot-password and reset-password flow', async () => {
+  describe('Password Reset OTP Flow (Brevo)', () => {
+    let user;
+    let originalFetch;
+    let capturedOtps;
+    const origEnv = {};
+
+    beforeEach(async () => {
+      user = await User.create({
+        username: 'resetuser',
+        email: 'reset@example.com',
+        password: 'OldPassword@123',
+      });
+
+      origEnv.BREVO_API_KEY = process.env.BREVO_API_KEY;
+      origEnv.EMAIL_FROM = process.env.EMAIL_FROM;
+      origEnv.EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME;
+
+      process.env.BREVO_API_KEY = 'test-brevo-key';
+      process.env.EMAIL_FROM = 'noreply@codemandli.com';
+      process.env.EMAIL_FROM_NAME = 'CodeMandli';
+
+      capturedOtps = [];
+      originalFetch = global.fetch;
+      global.fetch = jest.fn(async (_url, options) => {
+        const otp = extractOtpFromBrevoBody(options.body);
+        if (otp) capturedOtps.push(otp);
+        return {
+          ok: true,
+          json: async () => ({ messageId: '<test-msg-id>' }),
+        };
+      });
+    });
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+      process.env.BREVO_API_KEY = origEnv.BREVO_API_KEY;
+      process.env.EMAIL_FROM = origEnv.EMAIL_FROM;
+      process.env.EMAIL_FROM_NAME = origEnv.EMAIL_FROM_NAME;
+    });
+
+    it('should complete full flow: forgot -> verify OTP -> reset -> old JWT & password rejected -> new login works', async () => {
+      const loginBefore = await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email: 'reset@example.com', password: 'OldPassword@123' });
+      expect(loginBefore.statusCode).toBe(200);
+      const oldToken = loginBefore.body.data.token;
+
       const forgotRes = await request(app)
         .post('/api/v1/auth/forgot-password')
-        .send({ email: 'test@example.com' });
+        .send({ email: 'reset@example.com' });
 
       expect(forgotRes.statusCode).toBe(200);
-      const updatedUser = await User.findById(user._id);
-      expect(updatedUser.resetPasswordToken).toBeTruthy();
-      expect(forgotRes.body.data?.resetToken).toBeTruthy();
-      expect(updatedUser.resetPasswordToken).not.toBe(forgotRes.body.data.resetToken);
+      expect(forgotRes.body.data).toEqual({ resendCooldownSeconds: 60 });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(capturedOtps).toHaveLength(1);
 
+      const sentOtp = capturedOtps[0];
+      expect(sentOtp).toMatch(/^\d{6}$/);
+
+      // Ensure raw OTP is never stored or exposed
+      const storedRecord = await PasswordReset.findOne({ user: user._id }).select('+otpHash');
+      expect(storedRecord).toBeTruthy();
+      expect(storedRecord.otpHash).not.toBe(sentOtp);
+      expect(storedRecord.otpHash).toBe(hashPasswordResetOtp(sentOtp, 'reset@example.com', PASSWORD_RESET_PURPOSE));
+
+      // Verify OTP
+      const verifyRes = await request(app)
+        .post('/api/v1/auth/verify-reset-otp')
+        .send({ email: 'reset@example.com', otp: sentOtp });
+
+      expect(verifyRes.statusCode).toBe(200);
+      expect(verifyRes.body.data.resetToken).toMatch(/^[a-f0-9]{64}$/);
+      const { resetToken } = verifyRes.body.data;
+
+      // OTP reuse must fail
+      const reuseOtpRes = await request(app)
+        .post('/api/v1/auth/verify-reset-otp')
+        .send({ email: 'reset@example.com', otp: sentOtp });
+      expect(reuseOtpRes.statusCode).toBe(400);
+
+      // Reset password
       const resetRes = await request(app)
-        .post(`/api/v1/auth/reset-password/${forgotRes.body.data.resetToken}`)
-        .send({ password: 'newpassword123' });
-
+        .post('/api/v1/auth/reset-password')
+        .send({
+          resetToken,
+          password: 'NewStrong@Password1',
+          confirmPassword: 'NewStrong@Password1',
+        });
       expect(resetRes.statusCode).toBe(200);
 
-      const loginRes = await request(app)
-        .post('/api/v1/auth/login')
-        .send({ email: 'test@example.com', password: 'newpassword123' });
+      // Reset token reuse must fail
+      const reuseTokenRes = await request(app)
+        .post('/api/v1/auth/reset-password')
+        .send({
+          resetToken,
+          password: 'AnotherStrong@Password2',
+          confirmPassword: 'AnotherStrong@Password2',
+        });
+      expect(reuseTokenRes.statusCode).toBe(400);
 
-      expect(loginRes.statusCode).toBe(200);
+      // Old JWT must now be invalidated
+      const meWithOldToken = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${oldToken}`);
+      expect(meWithOldToken.statusCode).toBe(401);
+
+      // Old password must fail
+      const oldLoginRes = await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email: 'reset@example.com', password: 'OldPassword@123' });
+      expect(oldLoginRes.statusCode).toBe(401);
+
+      // New password must succeed
+      const newLoginRes = await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email: 'reset@example.com', password: 'NewStrong@Password1' });
+      expect(newLoginRes.statusCode).toBe(200);
+    });
+
+    it('should return generic 200 for unregistered email without calling Brevo', async () => {
+      const res = await request(app)
+        .post('/api/v1/auth/forgot-password')
+        .send({ email: 'nobody@example.com' });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data).toEqual({ resendCooldownSeconds: 60 });
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('should reject invalid email format', async () => {
+      const res = await request(app)
+        .post('/api/v1/auth/forgot-password')
+        .send({ email: 'not-an-email' });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.success).toBe(false);
+    });
+
+    it('should handle Brevo delivery failure gracefully without enumerating accounts', async () => {
+      global.fetch = jest.fn(async () => ({
+        ok: false,
+        status: 500,
+        json: async () => ({ code: 'internal_error' }),
+      }));
+
+      const res = await request(app)
+        .post('/api/v1/auth/forgot-password')
+        .send({ email: 'reset@example.com' });
+
+      expect(res.statusCode).toBe(200);
+      const record = await PasswordReset.findOne({ user: user._id });
+      expect(record.invalidatedAt).toBeTruthy();
+    });
+
+    it('should enforce 60s resend cooldown and invalidate previous OTP after cooldown', async () => {
+      await request(app).post('/api/v1/auth/forgot-password').send({ email: 'reset@example.com' });
+      expect(capturedOtps).toHaveLength(1);
+      const firstOtp = capturedOtps[0];
+
+      // Immediate resend during cooldown should not send a second email
+      const earlyResend = await request(app)
+        .post('/api/v1/auth/resend-reset-otp')
+        .send({ email: 'reset@example.com' });
+      expect(earlyResend.statusCode).toBe(200);
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+
+      // Move cooldown into the past to simulate waiting 60s
+      await PasswordReset.updateMany(
+        { user: user._id },
+        { $set: { resendAvailableAt: new Date(Date.now() - 1000) } }
+      );
+
+      const resendRes = await request(app)
+        .post('/api/v1/auth/resend-reset-otp')
+        .send({ email: 'reset@example.com' });
+      expect(resendRes.statusCode).toBe(200);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      const secondOtp = capturedOtps[1];
+
+      // Old OTP must be invalidated
+      const oldVerify = await request(app)
+        .post('/api/v1/auth/verify-reset-otp')
+        .send({ email: 'reset@example.com', otp: firstOtp });
+      expect(oldVerify.statusCode).toBe(400);
+
+      // New OTP must succeed
+      const newVerify = await request(app)
+        .post('/api/v1/auth/verify-reset-otp')
+        .send({ email: 'reset@example.com', otp: secondOtp });
+      expect(newVerify.statusCode).toBe(200);
+    });
+
+    it('should reject expired OTP', async () => {
+      await request(app).post('/api/v1/auth/forgot-password').send({ email: 'reset@example.com' });
+      const otp = capturedOtps[0];
+
+      await PasswordReset.updateMany(
+        { user: user._id },
+        { $set: { otpExpiresAt: new Date(Date.now() - 1000) } }
+      );
+
+      const res = await request(app)
+        .post('/api/v1/auth/verify-reset-otp')
+        .send({ email: 'reset@example.com', otp });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('should lock out OTP after maximum incorrect attempts', async () => {
+      await request(app).post('/api/v1/auth/forgot-password').send({ email: 'reset@example.com' });
+      const realOtp = capturedOtps[0];
+      const wrongOtp = realOtp === '000000' ? '111111' : '000000';
+
+      for (let i = 1; i < MAX_OTP_ATTEMPTS; i += 1) {
+        const res = await request(app)
+          .post('/api/v1/auth/verify-reset-otp')
+          .send({ email: 'reset@example.com', otp: wrongOtp });
+        expect(res.statusCode).toBe(400);
+        expect(res.body.data.attemptsRemaining).toBe(MAX_OTP_ATTEMPTS - i);
+      }
+
+      const finalWrong = await request(app)
+        .post('/api/v1/auth/verify-reset-otp')
+        .send({ email: 'reset@example.com', otp: wrongOtp });
+      expect(finalWrong.statusCode).toBe(429);
+
+      // Even the correct OTP must now fail
+      const afterLockout = await request(app)
+        .post('/api/v1/auth/verify-reset-otp')
+        .send({ email: 'reset@example.com', otp: realOtp });
+      expect(afterLockout.statusCode).toBe(400);
+    });
+
+    it('should reject OTP bound to a different email address', async () => {
+      await User.create({
+        username: 'otheruser',
+        email: 'other@example.com',
+        password: 'OtherPassword@123',
+      });
+
+      await request(app).post('/api/v1/auth/forgot-password').send({ email: 'reset@example.com' });
+      const otp = capturedOtps[0];
+
+      const crossVerify = await request(app)
+        .post('/api/v1/auth/verify-reset-otp')
+        .send({ email: 'other@example.com', otp });
+      expect(crossVerify.statusCode).toBe(400);
+    });
+
+    it('should reject weak passwords, mismatches, invalid and expired reset tokens', async () => {
+      await request(app).post('/api/v1/auth/forgot-password').send({ email: 'reset@example.com' });
+      const otp = capturedOtps[0];
+
+      const verifyRes = await request(app)
+        .post('/api/v1/auth/verify-reset-otp')
+        .send({ email: 'reset@example.com', otp });
+      const { resetToken } = verifyRes.body.data;
+
+      const weakRes = await request(app)
+        .post('/api/v1/auth/reset-password')
+        .send({ resetToken, password: 'weak', confirmPassword: 'weak' });
+      expect(weakRes.statusCode).toBe(400);
+
+      const mismatchRes = await request(app)
+        .post('/api/v1/auth/reset-password')
+        .send({
+          resetToken,
+          password: 'NewStrong@Password1',
+          confirmPassword: 'Different@Password1',
+        });
+      expect(mismatchRes.statusCode).toBe(400);
+
+      const invalidTokenRes = await request(app)
+        .post('/api/v1/auth/reset-password')
+        .send({
+          resetToken: 'a'.repeat(64),
+          password: 'NewStrong@Password1',
+          confirmPassword: 'NewStrong@Password1',
+        });
+      expect(invalidTokenRes.statusCode).toBe(400);
+
+      await PasswordReset.updateMany(
+        { user: user._id },
+        { $set: { resetTokenExpiresAt: new Date(Date.now() - 1000) } }
+      );
+
+      const expiredTokenRes = await request(app)
+        .post('/api/v1/auth/reset-password')
+        .send({
+          resetToken,
+          password: 'NewStrong@Password1',
+          confirmPassword: 'NewStrong@Password1',
+        });
+      expect(expiredTokenRes.statusCode).toBe(400);
+    });
+
+    it('sendEmail should throw clearly when Brevo credentials are missing or API fails', async () => {
+      delete process.env.BREVO_API_KEY;
+      await expect(
+        sendEmail({ email: 'reset@example.com', subject: 'Test', message: 'Hi' })
+      ).rejects.toThrow(/not configured/i);
+
+      process.env.BREVO_API_KEY = 'test-brevo-key';
+      global.fetch = jest.fn(async () => ({
+        ok: false,
+        status: 401,
+        json: async () => ({ code: 'unauthorized' }),
+      }));
+      await expect(
+        sendEmail({ email: 'reset@example.com', subject: 'Test', message: 'Hi' })
+      ).rejects.toThrow(/401/);
     });
   });
 });

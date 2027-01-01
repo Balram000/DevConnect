@@ -41,13 +41,19 @@ export const initializeSocket = (server) => {
       }
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      const user = await User.findById(decoded.id).select('-password');
+      const user = await User.findById(decoded.id).select('-password +tokenVersion');
 
       if (!user) {
         return next(new Error('User not found'));
       }
       if (user.isSuspended) {
         return next(new Error('Account suspended'));
+      }
+
+      const tokenVersionInJwt = typeof decoded.tv === 'number' ? decoded.tv : 0;
+      const currentTokenVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion : 0;
+      if (tokenVersionInJwt !== currentTokenVersion) {
+        return next(new Error('Session expired, please sign in again'));
       }
 
       socket.userId = user._id.toString();

@@ -7,7 +7,9 @@ import Layout from './components/Layout';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import ForgotPassword from './pages/ForgotPassword';
+import VerifyResetOtp from './pages/VerifyResetOtp';
 import ResetPassword from './pages/ResetPassword';
+import ResetPasswordSuccess from './pages/ResetPasswordSuccess';
 import VerifyEmail from './pages/VerifyEmail';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -92,7 +94,9 @@ function App() {
               <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
               <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
               <Route path="/forgot-password" element={<PublicRoute><ForgotPassword /></PublicRoute>} />
-              <Route path="/reset-password/:token" element={<PublicRoute><ResetPassword /></PublicRoute>} />
+              <Route path="/verify-reset-otp" element={<PublicRoute><VerifyResetOtp /></PublicRoute>} />
+              <Route path="/reset-password" element={<PublicRoute><ResetPassword /></PublicRoute>} />
+              <Route path="/reset-password-success" element={<PublicRoute><ResetPasswordSuccess /></PublicRoute>} />
               <Route path="/verify-email/:token" element={<VerifyEmail />} />
 
               <Route

@@ -33,13 +33,19 @@ api.interceptors.response.use(
       url.includes('/auth/login') ||
       url.includes('/auth/register') ||
       url.includes('/auth/forgot-password') ||
+      url.includes('/auth/resend-reset-otp') ||
+      url.includes('/auth/verify-reset-otp') ||
       url.includes('/auth/reset-password') ||
       url.includes('/auth/change-password');
 
     if (status === 401 && !isAuthEndpoint) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      if (!['/login', '/register', '/forgot-password'].some((p) => window.location.pathname.startsWith(p))) {
+      if (
+        !['/login', '/register', '/forgot-password', '/verify-reset-otp', '/reset-password', '/reset-password-success'].some((p) =>
+          window.location.pathname.startsWith(p)
+        )
+      ) {
         window.location.href = '/login';
       }
     }

@@ -11,3 +11,29 @@ export const authLimiter = rateLimit({
   max: 100, // limit each IP to 100 login requests per hour (increased for testing)
   message: 'Too many login attempts, please try again later.',
 });
+
+export const otpRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    statusCode: 429,
+    success: false,
+    message: 'Too many password reset requests. Please try again in 15 minutes.',
+    data: null,
+  },
+});
+
+export const otpVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    statusCode: 429,
+    success: false,
+    message: 'Too many verification attempts. Please try again in 15 minutes.',
+    data: null,
+  },
+});
