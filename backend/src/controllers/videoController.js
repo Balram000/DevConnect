@@ -29,7 +29,14 @@ const enrichVideos = async (videos) => {
 // @route   POST /api/v1/videos
 // @access  Private
 export const createVideo = asyncHandler(async (req, res) => {
-  const { videoUrl, videoPublicId = '', thumbnailUrl = '', caption = '', duration = 0 } = req.body;
+  const {
+    videoUrl,
+    videoPublicId = '',
+    thumbnailUrl = '',
+    caption = '',
+    duration = 0,
+    section = 'general',
+  } = req.body;
 
   const video = await Video.create({
     author: req.user._id,
@@ -39,6 +46,7 @@ export const createVideo = asyncHandler(async (req, res) => {
     caption,
     hashtags: extractHashtags(caption),
     duration: Number(duration || 0),
+    section,
   });
 
   const populated = await Video.findById(video._id).populate('author', 'username email');
@@ -50,7 +58,7 @@ export const createVideo = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/videos
 // @access  Private
 export const getVideos = asyncHandler(async (req, res) => {
-  const { page = 1, limit = 10, hashtag, author, bookmarked, sort = 'latest' } = req.query;
+  const { page = 1, limit = 10, hashtag, author, bookmarked, section, sort = 'latest' } = req.query;
   const { skip, limit: limitNum } = getPagination(page, limit);
 
   const blockedByUsers = await User.find({ blockedUsers: req.user._id }).distinct('_id');
@@ -60,6 +68,7 @@ export const getVideos = asyncHandler(async (req, res) => {
   if (author) filter.author = author;
   else if (excludedAuthors.length > 0) filter.author = { $nin: excludedAuthors };
   if (hashtag) filter.hashtags = String(hashtag).replace(/^#/, '').trim().toLowerCase();
+  if (section && section !== 'all') filter.section = String(section).trim().toLowerCase();
   if (bookmarked === 'true') filter.bookmarks = req.user._id;
 
   const total = await Video.countDocuments(filter);

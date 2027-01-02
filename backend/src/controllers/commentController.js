@@ -15,7 +15,7 @@ export const getCommentById = asyncHandler(async (req, res) => {
       populate: { path: 'author', select: 'username email' },
     });
 
-  if (!comment) {
+  if (!comment || comment.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Comment not found'));
   }
 
@@ -73,7 +73,7 @@ export const updateComment = asyncHandler(async (req, res) => {
 
   const comment = await Comment.findById(req.params.id);
 
-  if (!comment) {
+  if (!comment || comment.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Comment not found'));
   }
 
@@ -97,7 +97,7 @@ export const updateComment = asyncHandler(async (req, res) => {
 export const deleteComment = asyncHandler(async (req, res) => {
   const comment = await Comment.findById(req.params.id);
 
-  if (!comment) {
+  if (!comment || comment.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Comment not found'));
   }
 

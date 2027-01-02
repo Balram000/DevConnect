@@ -92,6 +92,25 @@ const postSchema = new mongoose.Schema(
         ref: "Comment",
       },
     ],
+    isRemoved: {
+      type: Boolean,
+      default: false,
+    },
+    removedAt: {
+      type: Date,
+      default: null,
+    },
+    removedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    removalReason: {
+      type: String,
+      trim: true,
+      maxlength: 300,
+      default: "",
+    },
   },
   {
     timestamps: true,
@@ -101,6 +120,7 @@ const postSchema = new mongoose.Schema(
 // Indexes for faster queries
 postSchema.index({ author: 1 });
 postSchema.index({ createdAt: -1 });
+postSchema.index({ isRemoved: 1, createdAt: -1 });
 postSchema.index({ hashtags: 1 });
 postSchema.index({ mentions: 1 });
 postSchema.index({ bookmarks: 1 });

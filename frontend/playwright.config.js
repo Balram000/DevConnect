@@ -1,3 +1,4 @@
+/* eslint-env node */
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
@@ -10,7 +11,7 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:5173',
     channel: 'msedge',
     headless: true,
     viewport: { width: 1280, height: 800 },

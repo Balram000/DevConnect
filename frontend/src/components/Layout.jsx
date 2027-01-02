@@ -235,7 +235,7 @@ const Layout = () => {
             </div>
             <div className="leading-tight">
               <span className="text-lg font-bold tracking-tight text-secondary-900 dark:text-white">
-                Dev<span className="text-primary-600 dark:text-primary-400">Connect</span>
+                Code<span className="text-primary-600 dark:text-primary-400">Mandli</span>
               </span>
             </div>
           </Link>
@@ -281,7 +281,7 @@ const Layout = () => {
               <button
                 onClick={() => setMobileMenuOpen(true)}
                 className="lg:hidden p-2 rounded-xl text-secondary-500 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-white/[0.06]"
-                aria-label="Open navigation menu"
+                aria-label="Toggle menu"
               >
                 <Menu className="w-5 h-5" />
               </button>
@@ -290,7 +290,7 @@ const Layout = () => {
                   <Code2 className="w-4 h-4 text-white" />
                 </div>
                 <span className="font-bold tracking-tight text-secondary-900 dark:text-white">
-                  Dev<span className="text-primary-500">Connect</span>
+                  Code<span className="text-primary-500">Mandli</span>
                 </span>
               </Link>
 
@@ -300,7 +300,7 @@ const Layout = () => {
                 aria-label="Global search"
               >
                 <Search className="w-3.5 h-3.5 shrink-0" />
-                <span className="flex-1 text-left truncate">Search developers, projects, posts...</span>
+                <span className="flex-1 text-left truncate">Quick find...</span>
                 <kbd className="px-1.5 py-0.5 text-[10px] rounded bg-secondary-200/70 dark:bg-white/[0.08] text-secondary-500 dark:text-secondary-400">
                   Ctrl+K
                 </kbd>
@@ -412,7 +412,7 @@ const Layout = () => {
                   <Code2 className="w-4 h-4 text-white" />
                 </div>
                 <span className="font-bold text-secondary-900 dark:text-white">
-                  Dev<span className="text-primary-500">Connect</span>
+                  Code<span className="text-primary-500">Mandli</span>
                 </span>
               </Link>
               <button
@@ -423,20 +423,22 @@ const Layout = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-              {navItems.map((item) => renderNavLink(item, () => setMobileMenuOpen(false)))}
+            <nav className="flex-1 overflow-y-auto p-3 space-y-1 flex flex-col">
+              <div className="space-y-1 flex-1">
+                {navItems.map((item) => renderNavLink(item, () => setMobileMenuOpen(false)))}
+              </div>
+              <div className="pt-4 mt-4 border-t border-secondary-200 dark:border-white/[0.07]">
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    handleLogout();
+                  }}
+                  className="btn btn-secondary w-full text-red-500 hover:text-red-600"
+                >
+                  <LogOut className="w-4 h-4 mr-2" /> Sign out
+                </button>
+              </div>
             </nav>
-            <div className="p-4 border-t border-secondary-200 dark:border-white/[0.07]">
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  handleLogout();
-                }}
-                className="btn btn-secondary w-full text-red-500 hover:text-red-600"
-              >
-                <LogOut className="w-4 h-4 mr-2" /> Sign out
-              </button>
-            </div>
           </div>
           <div className="flex-1 bg-black/60 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)} />
         </div>
@@ -468,7 +470,7 @@ const Layout = () => {
       <Modal
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
-        title="Search DevConnect"
+        title="Search CodeMandli"
         icon={Search}
         maxWidth="xl"
       >

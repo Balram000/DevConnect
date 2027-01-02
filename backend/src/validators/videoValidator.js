@@ -38,6 +38,10 @@ export const validateCreateVideo = [
     .optional()
     .isFloat({ min: 0, max: 600 })
     .withMessage('Invalid video duration'),
+  body('section')
+    .optional()
+    .isIn(['general', 'feed', 'projects', 'discover', 'profile', 'tutorials'])
+    .withMessage('Invalid video section'),
   handleValidation,
 ];
 

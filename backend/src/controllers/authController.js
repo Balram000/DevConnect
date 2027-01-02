@@ -2,10 +2,12 @@ import crypto from 'crypto';
 import User from '../models/usermodel.js';
 import Profile from '../models/profile.model.js';
 import PasswordReset from '../models/passwordReset.model.js';
+import PlatformSetting from '../models/platformSetting.model.js';
 import generateToken from '../utils/generateToken.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import { isEmailConfigured } from '../utils/sendEmail.js';
+import { recordAdminAudit } from '../services/auditService.js';
 import {
   MAX_OTP_ATTEMPTS,
   PASSWORD_RESET_PURPOSE,
@@ -113,6 +115,13 @@ const issuePasswordResetOtp = async (email) => {
 export const register = asyncHandler(async (req, res) => {
   const { username, email, password, fullName } = req.body;
 
+  const platformSettings = await PlatformSetting.findOne({ key: 'global' }).lean();
+  if (platformSettings && platformSettings.allowNewRegistrations === false) {
+    return res.status(403).json(
+      new ApiResponse(403, null, 'New user registrations are temporarily disabled by the administrator.')
+    );
+  }
+
   const userExists = await User.findOne({ $or: [{ email }, { username }] });
   if (userExists) {
     return res.status(409).json(new ApiResponse(409, null, 'User already exists with this email or username'));
@@ -173,6 +182,21 @@ export const login = asyncHandler(async (req, res) => {
   const isMatch = await user.matchPassword(password);
   if (!isMatch) {
     return res.status(401).json(new ApiResponse(401, null, 'Invalid credentials'));
+  }
+
+  user.isOnline = true;
+  user.lastSeen = new Date();
+  await user.save();
+
+  if (user.role === 'admin') {
+    await recordAdminAudit({
+      adminId: user._id,
+      action: 'admin_login',
+      targetType: 'auth',
+      targetId: user._id,
+      summary: `Administrator @${user.username} signed in`,
+      req,
+    });
   }
 
   const token = generateToken(user._id, user.tokenVersion || 0);
@@ -439,7 +463,7 @@ export const changePassword = asyncHandler(async (req, res) => {
     );
   }
 
-  const user = await User.findById(req.user._id).select('+password');
+  const user = await User.findById(req.user._id).select('+password +tokenVersion');
   const isMatch = await user.matchPassword(currentPassword);
 
   if (!isMatch) {
@@ -447,9 +471,12 @@ export const changePassword = asyncHandler(async (req, res) => {
   }
 
   user.password = newPassword;
+  user.tokenVersion = (user.tokenVersion || 0) + 1;
   await user.save();
 
-  res.status(200).json(new ApiResponse(200, null, 'Password updated successfully'));
+  const token = generateToken(user._id, user.tokenVersion);
+
+  res.status(200).json(new ApiResponse(200, { token }, 'Password updated successfully'));
 });
 
 // @desc    Logout user

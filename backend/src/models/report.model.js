@@ -23,16 +23,60 @@ const reportSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    category: {
+      type: String,
+      enum: ['spam', 'harassment', 'inappropriate_content', 'fake_account', 'copyright', 'other'],
+      default: 'other',
+    },
     description: {
       type: String,
       trim: true,
-      maxlength: 500,
+      maxlength: 1000,
     },
     status: {
       type: String,
-      enum: ["pending", "resolved", "dismissed"],
-      default: "pending",
+      enum: ['pending', 'under_review', 'resolved', 'dismissed'],
+      default: 'pending',
     },
+    moderationNotes: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: '',
+    },
+    reviewedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    reviewedAt: {
+      type: Date,
+      default: null,
+    },
+    history: [
+      {
+        status: {
+          type: String,
+          enum: ['pending', 'under_review', 'resolved', 'dismissed'],
+          required: true,
+        },
+        note: {
+          type: String,
+          trim: true,
+          maxlength: 500,
+          default: '',
+        },
+        actor: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'User',
+          default: null,
+        },
+        timestamp: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
   },
   {
     timestamps: true,
@@ -42,6 +86,7 @@ const reportSchema = new mongoose.Schema(
 // Indexes
 reportSchema.index({ reporter: 1 });
 reportSchema.index({ status: 1 });
+reportSchema.index({ category: 1, status: 1 });
 reportSchema.index({ createdAt: -1 });
 
 const Report = mongoose.model("Report", reportSchema);

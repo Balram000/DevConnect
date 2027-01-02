@@ -72,7 +72,7 @@ export const getAllPosts = asyncHandler(async (req, res) => {
     ...blockedByUsers,
   ];
 
-  const filter = {};
+  const filter = { isRemoved: { $ne: true } };
   if (search && search.trim()) {
     filter.content = new RegExp(escapeRegex(search.trim()), 'i');
   }
@@ -169,7 +169,7 @@ export const getPostById = asyncHandler(async (req, res) => {
       populate: { path: 'author', select: 'username email' },
     });
 
-  if (!post) {
+  if (!post || post.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Post not found'));
   }
 
@@ -221,7 +221,7 @@ export const updatePost = asyncHandler(async (req, res) => {
 
   const post = await Post.findById(req.params.id);
 
-  if (!post) {
+  if (!post || post.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Post not found'));
   }
 
@@ -253,7 +253,7 @@ export const updatePost = asyncHandler(async (req, res) => {
 export const deletePost = asyncHandler(async (req, res) => {
   const post = await Post.findById(req.params.id);
 
-  if (!post) {
+  if (!post || post.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Post not found'));
   }
 
@@ -273,7 +273,7 @@ export const deletePost = asyncHandler(async (req, res) => {
 export const likePost = asyncHandler(async (req, res) => {
   const post = await Post.findById(req.params.id);
 
-  if (!post) {
+  if (!post || post.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Post not found'));
   }
 
@@ -310,7 +310,7 @@ export const likePost = asyncHandler(async (req, res) => {
 // @access  Private
 export const toggleBookmark = asyncHandler(async (req, res) => {
   const post = await Post.findById(req.params.id);
-  if (!post) {
+  if (!post || post.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Post not found'));
   }
 
@@ -344,7 +344,7 @@ export const sharePost = asyncHandler(async (req, res) => {
     { $inc: { sharesCount: 1 } },
     { returnDocument: 'after' }
   ).select('sharesCount');
-  if (!post) {
+  if (!post || post.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Post not found'));
   }
   res.status(200).json(new ApiResponse(200, post, 'Post share recorded'));
@@ -357,8 +357,16 @@ export const getPostComments = asyncHandler(async (req, res) => {
   const { page = 1, limit = 20 } = req.query;
   const { skip, limit: limitNum } = getPagination(page, limit);
 
-  const total = await Comment.countDocuments({ post: req.params.id, parentComment: null });
-  const comments = await Comment.find({ post: req.params.id, parentComment: null })
+  const total = await Comment.countDocuments({
+    post: req.params.id,
+    parentComment: null,
+    isRemoved: { $ne: true },
+  });
+  const comments = await Comment.find({
+    post: req.params.id,
+    parentComment: null,
+    isRemoved: { $ne: true },
+  })
     .populate('author', 'username email')
     .populate({
       path: 'replies',

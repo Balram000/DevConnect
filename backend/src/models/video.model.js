@@ -40,6 +40,11 @@ const videoSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    section: {
+      type: String,
+      enum: ["general", "feed", "projects", "discover", "profile", "tutorials"],
+      default: "general",
+    },
     likes: [
       {
         type: mongoose.Schema.Types.ObjectId,
@@ -76,6 +81,7 @@ const videoSchema = new mongoose.Schema(
 
 videoSchema.index({ author: 1, createdAt: -1 });
 videoSchema.index({ createdAt: -1 });
+videoSchema.index({ section: 1, createdAt: -1 });
 videoSchema.index({ hashtags: 1 });
 videoSchema.index({ bookmarks: 1 });
 videoSchema.index({ caption: "text" });

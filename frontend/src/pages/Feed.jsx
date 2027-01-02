@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import api, { SOCKET_URL, uploadSingleFile, uploadVideoFile, getErrorMessage } from '../utils/api';
+import api, { SOCKET_URL, uploadSingleFile, uploadVideoFile, downloadMediaFile, getErrorMessage } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
-import { Avatar, CodeBlock, EmptyState, ListSkeleton } from '../components/ui';
+import { Avatar, CodeBlock, EmptyState, ListSkeleton, ShortVideosStrip } from '../components/ui';
 import StoryBar from '../components/stories/StoryBar';
 import {
   Heart,
   MessageCircle,
   Share2,
+  Download,
   Sparkles,
   Send,
   Image as ImageIcon,
@@ -362,6 +363,9 @@ const Feed = () => {
       {/* Developer Stories Carousel */}
       <StoryBar />
 
+      {/* Short Videos Highlight Strip */}
+      <ShortVideosStrip section="feed" title="Feed Short Videos" />
+
       {/* Header & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -402,7 +406,7 @@ const Feed = () => {
                 : 'text-secondary-600 dark:text-secondary-300 hover:bg-secondary-100 dark:hover:bg-secondary-800'
             }`}
           >
-            All Posts
+            All Updates
           </button>
           <button
             type="button"
@@ -720,15 +724,30 @@ const Feed = () => {
                     )}
 
                     {post.video?.url && (
-                      <div className="mt-4 rounded-xl overflow-hidden border border-secondary-200 dark:border-white/10 bg-black">
-                        <video
-                          src={resolveMediaUrl(post.video.url)}
-                          poster={post.video.thumbnailUrl ? resolveMediaUrl(post.video.thumbnailUrl) : undefined}
-                          controls
-                          preload="metadata"
-                          playsInline
-                          className="w-full max-h-[420px] object-contain"
-                        />
+                      <div className="mt-4 space-y-2">
+                        <div className="rounded-xl overflow-hidden border border-secondary-200 dark:border-white/10 bg-black">
+                          <video
+                            src={resolveMediaUrl(post.video.url)}
+                            poster={post.video.thumbnailUrl ? resolveMediaUrl(post.video.thumbnailUrl) : undefined}
+                            controls
+                            preload="metadata"
+                            playsInline
+                            className="w-full max-h-[420px] object-contain"
+                          />
+                        </div>
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              toast.success('Downloading video...');
+                              downloadMediaFile(post.video.url, `codemandli-post-video-${post._id.slice(-6)}`);
+                            }}
+                            className="btn btn-secondary text-xs py-1 px-2.5 gap-1.5"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Download Video
+                          </button>
+                        </div>
                       </div>
                     )}
 

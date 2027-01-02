@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { uploadSingleFile, getErrorMessage } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
-import { CardGridSkeleton, EmptyState, Modal } from '../components/ui';
+import { CardGridSkeleton, EmptyState, Modal, ShortVideosStrip } from '../components/ui';
 import {
   Plus,
   Users,
@@ -495,6 +495,9 @@ const Projects = () => {
           )}
         </div>
       )}
+
+      {/* Short Video Demos Strip */}
+      <ShortVideosStrip section="projects" title="Project Demo Reels" />
 
       {/* Create Project Modal */}
       <Modal

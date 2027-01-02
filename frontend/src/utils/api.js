@@ -98,6 +98,38 @@ export const uploadMediaFile = async (file, onProgress) => {
   return response.data.data;
 };
 
+export const downloadMediaFile = async (rawUrl, suggestedName = 'codemandli-video.webm') => {
+  if (!rawUrl) return false;
+  const resolved = /^https?:\/\//i.test(rawUrl) ? rawUrl : `${SOCKET_URL}${rawUrl}`;
+  try {
+    const res = await fetch(resolved);
+    if (!res.ok) throw new Error('Download failed');
+    const blob = await res.blob();
+    const ext = resolved.split('?')[0].split('.').pop();
+    const safeExt = ext && ext.length <= 5 ? ext : 'webm';
+    const finalName = suggestedName.includes('.') ? suggestedName : `${suggestedName}.${safeExt}`;
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = finalName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    return true;
+  } catch {
+    const link = document.createElement('a');
+    link.href = resolved;
+    link.download = suggestedName;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return true;
+  }
+};
+
 export const getErrorMessage = (error, fallback = 'Something went wrong') => {
   const data = error?.response?.data;
   if (Array.isArray(data?.errors) && data.errors.length > 0) {

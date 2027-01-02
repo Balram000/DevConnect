@@ -424,4 +424,45 @@ describe('Auth Endpoints', () => {
       ).rejects.toThrow(/401/);
     });
   });
+
+  describe('PUT /api/v1/auth/change-password', () => {
+    it('should update password, rotate tokenVersion (invalidating old JWT), and return a valid new JWT', async () => {
+      await request(app).post('/api/v1/auth/register').send({
+        username: 'changepwuser',
+        email: 'changepw@example.com',
+        password: 'OldPassword123',
+        fullName: 'Change Pw',
+      });
+
+      const loginRes = await request(app).post('/api/v1/auth/login').send({
+        email: 'changepw@example.com',
+        password: 'OldPassword123',
+      });
+      expect(loginRes.statusCode).toBe(200);
+      const oldToken = loginRes.body.data.token;
+
+      const changeRes = await request(app)
+        .put('/api/v1/auth/change-password')
+        .set('Authorization', `Bearer ${oldToken}`)
+        .send({
+          currentPassword: 'OldPassword123',
+          newPassword: 'NewPassword123',
+        });
+
+      expect(changeRes.statusCode).toBe(200);
+      const newToken = changeRes.body.data.token;
+      expect(newToken).toBeDefined();
+      expect(newToken).not.toBe(oldToken);
+
+      const oldMeRes = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${oldToken}`);
+      expect(oldMeRes.statusCode).toBe(401);
+
+      const newMeRes = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${newToken}`);
+      expect(newMeRes.statusCode).toBe(200);
+    });
+  });
 });

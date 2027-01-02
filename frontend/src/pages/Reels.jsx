@@ -1,11 +1,12 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   Heart,
   MessageCircle,
   Bookmark,
   Share2,
+  Download,
   Plus,
   Trash2,
   Film,
@@ -14,15 +15,27 @@ import {
 } from 'lucide-react';
 import { Avatar, EmptyState, Modal, Skeleton } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
-import api, { SOCKET_URL, uploadVideoFile, getErrorMessage } from '../utils/api';
+import api, { SOCKET_URL, uploadVideoFile, downloadMediaFile, getErrorMessage } from '../utils/api';
 
 const resolveUrl = (url = '') => (!url ? '' : /^https?:\/\//i.test(url) ? url : `${SOCKET_URL}${url}`);
 
+const VIDEO_SECTIONS = [
+  { id: 'all', label: 'All Sections' },
+  { id: 'tutorials', label: 'Tutorials' },
+  { id: 'projects', label: 'Projects' },
+  { id: 'feed', label: 'Feed' },
+  { id: 'discover', label: 'Discover' },
+  { id: 'profile', label: 'Profile' },
+  { id: 'saved', label: 'Saved' },
+];
+
 const Reels = () => {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [videos, setVideos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [hashtag, setHashtag] = useState('');
+  const [activeSection, setActiveSection] = useState(() => searchParams.get('section') || 'all');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
 
@@ -30,6 +43,7 @@ const Reels = () => {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [file, setFile] = useState(null);
   const [caption, setCaption] = useState('');
+  const [section, setSection] = useState('general');
   const [progress, setProgress] = useState(0);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef(null);
@@ -43,19 +57,28 @@ const Reels = () => {
     async (pageNum = 1, append = false) => {
       try {
         const res = await api.get('/videos', {
-          params: { page: pageNum, limit: 8, ...(hashtag ? { hashtag } : {}) },
+          params: {
+            page: pageNum,
+            limit: 8,
+            ...(hashtag ? { hashtag } : {}),
+            ...(activeSection === 'saved'
+              ? { bookmarked: true }
+              : activeSection !== 'all'
+              ? { section: activeSection }
+              : {}),
+          },
         });
         const list = res.data?.data?.data || [];
         const pagination = res.data?.data?.pagination;
         setVideos((prev) => (append ? [...prev, ...list] : list));
-        setHasMore(Boolean(pagination && pageNum < pagination.pages));
+        setHasMore(Boolean(pagination && pageNum < (pagination.totalPages || pagination.pages || 1)));
       } catch (err) {
         toast.error(getErrorMessage(err, 'Failed to load short videos'));
       } finally {
         setLoading(false);
       }
     },
-    [hashtag]
+    [hashtag, activeSection]
   );
 
   useEffect(() => {
@@ -78,12 +101,14 @@ const Reels = () => {
         thumbnailUrl: uploaded.thumbnailUrl || '',
         caption: caption.trim(),
         duration: uploaded.duration || 0,
+        section,
       });
       setVideos((prev) => [res.data.data, ...prev]);
       toast.success('Short video published!');
       setUploadOpen(false);
       setFile(null);
       setCaption('');
+      setSection('general');
       setProgress(0);
     } catch (err) {
       toast.error(getErrorMessage(err, 'Video upload failed'));
@@ -126,6 +151,11 @@ const Reels = () => {
     } catch {
       // ignore
     }
+  };
+
+  const handleDownload = async (video) => {
+    toast.success('Downloading video...');
+    await downloadMediaFile(video.videoUrl, `codemandli-reel-${video._id.slice(-6)}`);
   };
 
   const openComments = async (video) => {
@@ -189,6 +219,28 @@ const Reels = () => {
             <Plus className="w-4 h-4 mr-1.5" /> Upload Video
           </button>
         </div>
+      </div>
+
+      {/* Section Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {VIDEO_SECTIONS.map((sec) => (
+          <button
+            key={sec.id}
+            type="button"
+            onClick={() => {
+              setActiveSection(sec.id);
+              if (sec.id === 'all') setSearchParams({});
+              else setSearchParams({ section: sec.id });
+            }}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${
+              activeSection === sec.id
+                ? 'bg-primary-600 text-white'
+                : 'bg-white dark:bg-secondary-900 border border-secondary-200 dark:border-white/[0.08] text-secondary-700 dark:text-secondary-300 hover:border-primary-400'
+            }`}
+          >
+            {sec.label}
+          </button>
+        ))}
       </div>
 
       {loading ? (
@@ -266,6 +318,16 @@ const Reels = () => {
                       <Share2 className="w-5 h-5" />
                     </span>
                     <span className="text-[11px] font-semibold">{v.sharesCount || 0}</span>
+                  </button>
+                  <button
+                    onClick={() => handleDownload(v)}
+                    className="flex flex-col items-center gap-1"
+                    aria-label="Download video"
+                    title="Download video"
+                  >
+                    <span className="p-2.5 rounded-full bg-black/50 backdrop-blur hover:bg-primary-600/80 transition-colors">
+                      <Download className="w-5 h-5" />
+                    </span>
                   </button>
                   {isOwner && (
                     <button
@@ -348,6 +410,23 @@ const Reels = () => {
             placeholder="Write a caption and add hashtags like #react #nodejs..."
             className="input"
           />
+          <div>
+            <label className="block text-xs font-medium text-secondary-500 dark:text-secondary-400 mb-1">
+              Section Tag
+            </label>
+            <select
+              value={section}
+              onChange={(e) => setSection(e.target.value)}
+              className="input text-sm"
+            >
+              <option value="general">General</option>
+              <option value="tutorials">Tutorials</option>
+              <option value="projects">Projects Showcase</option>
+              <option value="feed">Community Feed</option>
+              <option value="discover">Developer Spotlight</option>
+              <option value="profile">Profile Intro</option>
+            </select>
+          </div>
           {uploading && (
             <div className="w-full h-2 rounded-full bg-secondary-200 dark:bg-white/10 overflow-hidden">
               <div className="h-full bg-primary-500 transition-all" style={{ width: `${progress}%` }} />

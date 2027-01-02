@@ -34,6 +34,25 @@ const commentSchema = new mongoose.Schema(
         ref: "Comment",
       },
     ],
+    isRemoved: {
+      type: Boolean,
+      default: false,
+    },
+    removedAt: {
+      type: Date,
+      default: null,
+    },
+    removedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    removalReason: {
+      type: String,
+      trim: true,
+      maxlength: 300,
+      default: "",
+    },
   },
   {
     timestamps: true,
@@ -45,6 +64,7 @@ commentSchema.index({ post: 1 });
 commentSchema.index({ video: 1 });
 commentSchema.index({ author: 1 });
 commentSchema.index({ parentComment: 1 });
+commentSchema.index({ isRemoved: 1, createdAt: -1 });
 
 const Comment = mongoose.model("Comment", commentSchema);
 

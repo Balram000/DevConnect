@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api, { getErrorMessage } from '../utils/api';
-import { ErrorState, EmptyState, Avatar, Skeleton } from '../components/ui';
+import { ErrorState, EmptyState, Avatar, ShortVideosStrip, Skeleton } from '../components/ui';
 import {
   Users,
   Briefcase,
@@ -503,6 +503,9 @@ const Dashboard = () => {
           )}
         </div>
       </div>
+
+      {/* Short Videos Preview */}
+      <ShortVideosStrip section="all" title="Community Short Videos" />
 
       {/* Quick Actions */}
       <div className="card p-6">

@@ -160,6 +160,25 @@ const projectSchema = new mongoose.Schema(
         },
       },
     ],
+    isRemoved: {
+      type: Boolean,
+      default: false,
+    },
+    removedAt: {
+      type: Date,
+      default: null,
+    },
+    removedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    removalReason: {
+      type: String,
+      trim: true,
+      maxlength: 300,
+      default: "",
+    },
   },
   {
     timestamps: true,
@@ -170,6 +189,7 @@ const projectSchema = new mongoose.Schema(
 projectSchema.index({ owner: 1 });
 projectSchema.index({ category: 1 });
 projectSchema.index({ status: 1 });
+projectSchema.index({ isRemoved: 1, createdAt: -1 });
 projectSchema.index({ requiredSkills: 1 });
 projectSchema.index({ bookmarks: 1 });
 projectSchema.index({ title: "text", description: "text" });

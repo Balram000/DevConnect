@@ -56,7 +56,7 @@ export const getAllProjects = asyncHandler(async (req, res) => {
   const { page = 1, limit = 12, category, status, skills, search, owner, bookmarked } = req.query;
   const { skip, limit: limitNum } = getPagination(page, limit);
 
-  const filter = {};
+  const filter = { isRemoved: { $ne: true } };
   if (category && category !== 'all') filter.category = category;
   if (status && status !== 'all') filter.status = status;
   if (owner) filter.owner = owner;
@@ -98,7 +98,7 @@ export const getAllProjects = asyncHandler(async (req, res) => {
 export const getProjectById = asyncHandler(async (req, res) => {
   const project = await populateProjectFull(req.params.id);
 
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
 
@@ -185,7 +185,7 @@ export const updateProject = asyncHandler(async (req, res) => {
 
   const project = await Project.findById(req.params.id);
 
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
 
@@ -216,7 +216,7 @@ export const updateProject = asyncHandler(async (req, res) => {
 export const deleteProject = asyncHandler(async (req, res) => {
   const project = await Project.findById(req.params.id);
 
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
 
@@ -235,7 +235,7 @@ export const deleteProject = asyncHandler(async (req, res) => {
 // @access  Private
 export const toggleProjectBookmark = asyncHandler(async (req, res) => {
   const project = await Project.findById(req.params.id);
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
 
@@ -263,7 +263,7 @@ export const toggleProjectBookmark = asyncHandler(async (req, res) => {
 export const getProjectMembers = asyncHandler(async (req, res) => {
   const project = await Project.findById(req.params.id).populate('members', 'username email');
 
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
 
@@ -281,7 +281,7 @@ export const addProjectMember = asyncHandler(async (req, res) => {
     userId ? User.findById(userId) : Promise.resolve(null),
   ]);
 
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
   if (!targetUser || targetUser.isSuspended) {
@@ -326,7 +326,7 @@ export const updateMemberRole = asyncHandler(async (req, res) => {
   }
 
   const project = await Project.findById(id);
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
 
@@ -354,7 +354,7 @@ export const removeProjectMember = asyncHandler(async (req, res) => {
 
   const project = await Project.findById(req.params.id);
 
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
 
@@ -382,7 +382,7 @@ export const addProjectTask = asyncHandler(async (req, res) => {
   const { title, description, status = 'todo', priority = 'medium', assignee, dueDate } = req.body;
   const project = await Project.findById(req.params.id);
 
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
   if (!isTeamMember(project, req.user._id)) {
@@ -424,7 +424,7 @@ export const updateProjectTask = asyncHandler(async (req, res) => {
   const { title, description, status, priority, assignee, dueDate } = req.body;
 
   const project = await Project.findById(id);
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
   if (!isTeamMember(project, req.user._id)) {
@@ -457,7 +457,7 @@ export const deleteProjectTask = asyncHandler(async (req, res) => {
   const { id, taskId } = req.params;
   const project = await Project.findById(id);
 
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
   if (!isTeamMember(project, req.user._id)) {
@@ -485,7 +485,7 @@ export const addProjectMilestone = asyncHandler(async (req, res) => {
   const { title, description, dueDate, status = 'planned' } = req.body;
   const project = await Project.findById(req.params.id);
 
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
   if (!isTeamMember(project, req.user._id)) {
@@ -512,7 +512,7 @@ export const updateProjectMilestone = asyncHandler(async (req, res) => {
   const { title, description, dueDate, status } = req.body;
   const project = await Project.findById(id);
 
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
   if (!isTeamMember(project, req.user._id)) {
@@ -545,7 +545,7 @@ export const deleteProjectMilestone = asyncHandler(async (req, res) => {
   const { id, milestoneId } = req.params;
   const project = await Project.findById(id);
 
-  if (!project) {
+  if (!project || project.isRemoved) {
     return res.status(404).json(new ApiResponse(404, null, 'Project not found'));
   }
   if (!isTeamMember(project, req.user._id)) {

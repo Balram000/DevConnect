@@ -3,7 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import api, { uploadSingleFile, getErrorMessage } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
-import { Avatar, DetailSkeleton, EmptyState, Modal } from '../components/ui';
+import { Avatar, DetailSkeleton, EmptyState, Modal, ShortVideosStrip } from '../components/ui';
 import {
   MapPin,
   Github,
@@ -346,7 +346,10 @@ const Profile = () => {
   const handleChangePassword = async (e) => {
     e.preventDefault();
     try {
-      await api.put('/auth/change-password', passwordForm);
+      const res = await api.put('/auth/change-password', passwordForm);
+      if (res.data?.data?.token) {
+        localStorage.setItem('token', res.data.data.token);
+      }
       toast.success('Password updated successfully');
       setShowPasswordModal(false);
       setPasswordForm({ currentPassword: '', newPassword: '' });
@@ -1112,6 +1115,9 @@ const Profile = () => {
           <p className="text-lg font-semibold text-secondary-900 dark:text-white mt-1">{calculateCompletion()}%</p>
         </div>
       </div>
+
+      {/* Developer Short Videos */}
+      <ShortVideosStrip authorId={profile?.user?._id} title="Developer Short Videos" />
 
       {/* Blocked Users Modal */}
       <Modal

@@ -2,7 +2,11 @@ const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
 const EMAIL_TIMEOUT_MS = 10000;
 
 export const isEmailConfigured = () => {
-  return Boolean(process.env.BREVO_API_KEY?.trim() && process.env.EMAIL_FROM?.trim());
+  const key = process.env.BREVO_API_KEY?.trim() || '';
+  const from = process.env.EMAIL_FROM?.trim() || '';
+  if (!key || !from) return false;
+  if (/^your_|placeholder|example/i.test(key)) return false;
+  return true;
 };
 
 const sendEmail = async (options) => {

@@ -46,6 +46,10 @@ export const validateReport = [
     .withMessage('Report reason is required')
     .isLength({ max: 200 })
     .withMessage('Report reason must not exceed 200 characters'),
+  body('category')
+    .optional({ values: 'falsy' })
+    .isIn(['spam', 'harassment', 'inappropriate_content', 'fake_account', 'copyright', 'other'])
+    .withMessage('Invalid report category'),
   body('description')
     .optional()
     .isString()

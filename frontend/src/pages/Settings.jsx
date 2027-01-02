@@ -151,10 +151,13 @@ const Settings = () => {
     }
     setSaving(true);
     try {
-      await api.put('/auth/change-password', {
+      const res = await api.put('/auth/change-password', {
         currentPassword: passwordForm.currentPassword,
         newPassword: passwordForm.newPassword,
       });
+      if (res.data?.data?.token) {
+        localStorage.setItem('token', res.data.data.token);
+      }
       toast.success('Password updated successfully');
       setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
     } catch (err) {

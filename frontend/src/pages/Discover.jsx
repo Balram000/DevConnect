@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import api, { getErrorMessage } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import useDebounce from '../hooks/useDebounce';
-import { Avatar, CardGridSkeleton, EmptyState, Modal } from '../components/ui';
+import { Avatar, CardGridSkeleton, EmptyState, Modal, ShortVideosStrip } from '../components/ui';
 import toast from 'react-hot-toast';
 import {
   Search,
@@ -222,7 +222,7 @@ const Discover = () => {
       {/* Filters on Discover Tab */}
       {activeTab === 'discover' && (
         <form onSubmit={handleSearchSubmit} className="card p-5 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="relative">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-secondary-400" />
               <input
@@ -256,9 +256,9 @@ const Discover = () => {
                 setPage(1);
               }}
             />
-            <div className="flex gap-2">
+            <div className="flex gap-2 min-w-0">
               <select
-                className="input"
+                className="input min-w-0 flex-1"
                 value={experienceFilter}
                 onChange={(e) => {
                   setExperienceFilter(e.target.value);
@@ -269,7 +269,7 @@ const Discover = () => {
                 <option value="experienced">With Work Experience</option>
                 <option value="entry">Entry / No Experience Listed</option>
               </select>
-              <button type="submit" className="btn btn-primary flex items-center gap-2 whitespace-nowrap">
+              <button type="submit" className="btn btn-primary flex items-center gap-2 whitespace-nowrap shrink-0">
                 <Filter className="w-4 h-4" />
                 Search
               </button>
@@ -368,7 +368,7 @@ const Discover = () => {
                       )}
 
                       <p className="text-sm text-secondary-600 dark:text-secondary-300 line-clamp-2 mb-4">
-                        {dev.bio || 'Developer on DevConnect'}
+                        {dev.bio || 'Developer on CodeMandli'}
                       </p>
 
                       <div className="flex flex-wrap gap-1.5 mb-5">
@@ -559,6 +559,9 @@ const Discover = () => {
           </div>
         </div>
       )}
+
+      {/* Short Videos Spotlight */}
+      <ShortVideosStrip section="discover" title="Developer Spotlight Reels" />
 
       {/* Developer Profile Preview Modal */}
       <Modal

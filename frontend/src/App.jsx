@@ -22,7 +22,17 @@ const Chat = lazy(() => import('./pages/Chat'));
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Reels = lazy(() => import('./pages/Reels'));
 const Settings = lazy(() => import('./pages/Settings'));
-const Admin = lazy(() => import('./pages/Admin'));
+const AdminLayout = lazy(() => import('./components/admin/AdminLayout'));
+const AdminOverview = lazy(() => import('./pages/admin/AdminOverview'));
+const AdminUsers = lazy(() => import('./pages/admin/AdminUsers'));
+const AdminPosts = lazy(() => import('./pages/admin/AdminPosts'));
+const AdminProjects = lazy(() => import('./pages/admin/AdminProjects'));
+const AdminComments = lazy(() => import('./pages/admin/AdminComments'));
+const AdminReports = lazy(() => import('./pages/admin/AdminReports'));
+const AdminAnalytics = lazy(() => import('./pages/admin/AdminAnalytics'));
+const AdminRoles = lazy(() => import('./pages/admin/AdminRoles'));
+const AdminAuditLogs = lazy(() => import('./pages/admin/AdminAuditLogs'));
+const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'));
 
 const PageLoader = () => (
   <div className="flex items-center justify-center min-h-[300px]">
@@ -121,14 +131,27 @@ function App() {
                 <Route path="chat" element={<Chat />} />
                 <Route path="notifications" element={<Notifications />} />
                 <Route path="settings" element={<Settings />} />
-                <Route
-                  path="admin"
-                  element={
-                    <AdminRoute>
-                      <Admin />
-                    </AdminRoute>
-                  }
-                />
+              </Route>
+
+              <Route
+                path="/admin"
+                element={
+                  <AdminRoute>
+                    <AdminLayout />
+                  </AdminRoute>
+                }
+              >
+                <Route index element={<AdminOverview />} />
+                <Route path="overview" element={<AdminOverview />} />
+                <Route path="users" element={<AdminUsers />} />
+                <Route path="posts" element={<AdminPosts />} />
+                <Route path="projects" element={<AdminProjects />} />
+                <Route path="comments" element={<AdminComments />} />
+                <Route path="reports" element={<AdminReports />} />
+                <Route path="analytics" element={<AdminAnalytics />} />
+                <Route path="roles" element={<AdminRoles />} />
+                <Route path="audit-logs" element={<AdminAuditLogs />} />
+                <Route path="settings" element={<AdminSettings />} />
               </Route>
 
               <Route path="*" element={<Navigate to="/dashboard" replace />} />

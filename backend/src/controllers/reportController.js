@@ -6,7 +6,7 @@ import asyncHandler from '../utils/asyncHandler.js';
 // @route   POST /api/v1/reports
 // @access  Private
 export const createReport = asyncHandler(async (req, res) => {
-  const { reportedUser, reportedPost, reportedProject, reason, description } = req.body;
+  const { reportedUser, reportedPost, reportedProject, reason, category, description } = req.body;
 
   if (!reason || !reason.trim()) {
     return res.status(400).json(new ApiResponse(400, null, 'Report reason is required'));
@@ -22,7 +22,15 @@ export const createReport = asyncHandler(async (req, res) => {
     reportedPost: reportedPost || undefined,
     reportedProject: reportedProject || undefined,
     reason: reason.trim(),
+    category: category || 'other',
     description: description?.trim() || '',
+    history: [
+      {
+        status: 'pending',
+        note: 'Report submitted',
+        actor: req.user._id,
+      },
+    ],
   });
 
   res.status(201).json(new ApiResponse(201, report, 'Report submitted successfully'));

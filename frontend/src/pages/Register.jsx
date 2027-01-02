@@ -50,7 +50,7 @@ const Register = () => {
             <Sparkles className="w-6 h-6 text-white" />
           </div>
           <h2 className="text-3xl font-bold tracking-tight text-secondary-900 dark:text-white">Create account</h2>
-          <p className="mt-2 text-secondary-600 dark:text-secondary-400">Join the DevConnect developer community</p>
+          <p className="mt-2 text-secondary-600 dark:text-secondary-400">Join the CodeMandli developer community</p>
         </div>
 
         <div className="card p-7 sm:p-8">
